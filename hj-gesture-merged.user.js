@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj34
+// @version      72.12-hj35
 // @description  集多家之长的手机浏览器触摸手势插件。全站嗅探视频地址并用卡片框架播放，海角走专用取值链路。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -393,12 +393,12 @@
 
     const findUp = (el, selector) => { while (el && el !== document.body && el !== document.documentElement) { if (el.matches && el.matches(selector)) return el; el = el.parentNode || el.host; } return null; };
     const isExcludedZone = (e) => { const path = (typeof e.composedPath === 'function') ? e.composedPath() : []; if (path.length > 0) { for (let el of path) { if (el.matches && el.matches(IGNORE_TOUCH_SELECTORS)) return true; } return false; } return !!findUp(e.target, IGNORE_TOUCH_SELECTORS); };
-    // 站点播放器控件区（进度条/控制栏）：Flutter/Canvas 控件不是 DOM，靠点击位置判断——落在播放器底部一条就交给站点处理
+    // 站点播放器控件区（进度条/控制栏）：只认控件元素或播放器底部一条，不再匹配宽泛的 control 祖先类
     const isControlsZone = (e) => {
         try {
             const path = (typeof e.composedPath === 'function') ? e.composedPath() : [];
             for (const el of path) {
-                if (el && el.matches && el.matches('[class*="progress"], [class*="control"], [class*="slider"], [class*="timeline"], [class*="seek"], [id*="progress"], [id*="control"], [data-testid*="progress"], [data-testid*="control"]')) return true;
+                if (el && el.matches && el.matches('[class*="progress"], [class*="slider"], [class*="timeline"], [class*="seek"], [id*="progress"], [data-testid*="progress"], [class*="controls"], [class*="control-bar"], [class*="controlbar"]')) return true;
             }
             const pt = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
             if (!pt || pt.clientY === undefined) return false;
@@ -407,7 +407,7 @@
             if (!v) return false;
             const r = (v.gtRoot || v).getBoundingClientRect();
             if (!r || r.height <= 0) return false;
-            const zone = Math.min(64, Math.max(28, r.height * 0.28));
+            const zone = Math.min(56, Math.max(30, r.height * 0.28));
             return pt.clientY >= r.bottom - zone;
         } catch (err) { return false; }
     };
@@ -2761,6 +2761,12 @@
         }
 
         if (!targetV || !targetP) return;
+        // 点在站点控件区（进度条/控制栏）不接管：点击直接交给站点
+        if (isControlsZone(e)) {
+            clearTimeout(lpTimer); clearTimeout(singleTapTimer);
+            enforceStateUntil = 0; enforceTarget = null; isTouch = false;
+            return;
+        }
         if (!targetV.gtState) targetV.gtState = { isScreenLocked: false, pinchMode: 'speed', scale: 1.0, panX: 0, panY: 0, looseKey: null, abLoop: { state: 0, a: -1, b: -1 }, expL: false, expR: false };
 
         if (targetV.gtState.isScreenLocked && !isEx) {
@@ -3099,7 +3105,7 @@
             if (tapCount >= 2) {
                 clearTimeout(singleTapTimer);
                 blockGestureUntil = now + 500;
-            } else if (tapCount === 1 && targetV && targetV.dataset.gtIsPreview !== 'true' && targetV.dataset.hjFull === '1') {
+            } else if (tapCount === 1 && targetV && targetV.dataset.gtIsPreview !== 'true') {
                 const vRef = targetV;
                 const pRef = targetP;
                 const initPlaying = wasPlayingBeforeSequence;
@@ -3107,20 +3113,18 @@
 
                 clearTimeout(singleTapTimer);
                 if (actGes.tapPause) {
-                    // 开启单击暂停时才锁状态，拦截原网站在 touchend/click 瞬间的二次切换
+                    // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，260ms 后状态没变才由脚本切
                     if (e.cancelable) e.preventDefault();
                     try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
                     tapGuardUntil = now + 600; tapGuardRoot = pRef || vRef;
-                    enforceTarget = initPlaying ? 'playing' : 'paused';
-                    enforceStateUntil = now + 600;
-                    if (enforceTarget === 'playing' && vRef.paused) vRef.play().catch(()=>{});
-                    else if (enforceTarget === 'paused' && !vRef.paused) vRef.pause();
 
                     singleTapTimer = setTimeout(() => {
-                        if (tapCount === 1 && !activeSeekSide && vRef) {
+                        if (tapCount === 1 && !activeSeekSide && vRef && vRef.isConnected) {
+                            const unchanged = (vRef.paused === !initPlaying);
+                            if (!unchanged) return; // 站点自己已经切过了
                             const nextState = !initPlaying;
                             enforceTarget = nextState ? 'playing' : 'paused';
-                            enforceStateUntil = Date.now() + 600;
+                            enforceStateUntil = Date.now() + 400;
                             if (nextState) {
                                 vRef.play().catch(()=>{});
                             } else {
