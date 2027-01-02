@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj42
+// @version      72.12-hj43
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -3119,13 +3119,7 @@
                 const actGes = getActiveGestures();
 
                 clearTimeout(singleTapTimer);
-                if (actGes.tapPause && isVideoFullscreen(vRef)) {
-                    // 全屏：不自己切。touchend preventDefault 阻止浏览器合成 click，
-                    // 否则站点播放器会同时收到 touch 和 click 各切一次 → 闪动
-                    if (e.cancelable) e.preventDefault();
-                    try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
-                    tapGuardUntil = now + 600; tapGuardRoot = pRef || vRef;
-                } else if (actGes.tapPause) {
+                if (actGes.tapPause && !isVideoFullscreen(vRef)) {
                     // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，260ms 后状态没变才由脚本切
                     if (e.cancelable) e.preventDefault();
                     try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
@@ -3197,6 +3191,11 @@
                 }
             }
             if ((evt === 'pointerup' || evt === 'pointercancel') && !isEx && Date.now() < blockGestureUntil) {
+                e.stopPropagation(); e.stopImmediatePropagation();
+                return;
+            }
+            if ((evt === 'pointerup' || evt === 'pointercancel') && !isEx && isVideoFullscreen(targetV) && !isControlsZone(e)) {
+                // 全屏：站点/Flutter 的 tap 识别走 pointerup，这里拦掉；浏览器原生控件用 click/touch 照常工作
                 e.stopPropagation(); e.stopImmediatePropagation();
                 return;
             }
