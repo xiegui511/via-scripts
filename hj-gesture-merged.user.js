@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj37
+// @version      72.12-hj38
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -228,7 +228,7 @@
     let initPinchDist = 0, initScale = 1.0, initPanX = 0, initPanY = 0, initSpeed = 1.0, initCenterX = 0, initCenterY = 0, originDx = 0, originDy = 0;
     let blockGestureUntil = 0; let enforceStateUntil = 0; let enforceTarget = null; let isSimulatingFS = false;
     let tapGuardUntil = 0, tapGuardRoot = null; let fsViaSiteBtn = null;
-    let lastPtrDownAt = 0, lastPtrDownX = 0, lastPtrDownY = 0; let activeSimFs = null; let orientationLockedByUs = false;
+    let lastPtrDownAt = 0, lastPtrDownX = 0, lastPtrDownY = 0; let tapPauseCooldownUntil = 0; let activeSimFs = null; let orientationLockedByUs = false;
     let savedScrollPos = null; let pseudoFs = null;
     let virtualTime = null; let lastThrottledTime = 0;
     let isRateLocked = false, rateLockedVal = 1.0;
@@ -3109,7 +3109,7 @@
                 const actGes = getActiveGestures();
 
                 clearTimeout(singleTapTimer);
-                if (actGes.tapPause) {
+                if (actGes.tapPause && !(getFS() === vRef && vRef.hasAttribute('controls'))) {
                     // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，260ms 后状态没变才由脚本切
                     if (e.cancelable) e.preventDefault();
                     try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
@@ -3117,11 +3117,13 @@
 
                     singleTapTimer = setTimeout(() => {
                         if (tapCount === 1 && !activeSeekSide && vRef && vRef.isConnected) {
+                            if (Date.now() < tapPauseCooldownUntil) return;
                             const unchanged = (vRef.paused === !initPlaying);
                             if (!unchanged) return; // 站点自己已经切过了
+                            // 不再设 enforceTarget/enforceStateUntil：避免和站点播放器互相 play/pause 形成闪动
+                            enforceTarget = null; enforceStateUntil = 0;
+                            tapPauseCooldownUntil = Date.now() + 500;
                             const nextState = !initPlaying;
-                            enforceTarget = nextState ? 'playing' : 'paused';
-                            enforceStateUntil = Date.now() + 400;
                             if (nextState) {
                                 vRef.play().catch(()=>{});
                             } else {
@@ -3129,7 +3131,7 @@
                                 if (pRef) wakeUpUI(pRef, vRef);
                             }
                         }
-                    }, 260);
+                    }, 380);
                 }
             }
         } else if (action === 'scroll') {
