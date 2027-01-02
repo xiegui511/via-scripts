@@ -12,8 +12,9 @@
     const gtDebugEnabled = () => { if (_gtDebug === null) { try { _gtDebug = GM_getValue('gt_debug', false) === true; } catch (e) { _gtDebug = false; } } return _gtDebug; };
     const gtWarn = (ctx, e) => { if (gtDebugEnabled()) console.warn('[hj-gesture]', ctx, e); };
 
-    // 按需激活标志：无视频页面只保留廉价引导层（MutationObserver + play/loadedmetadata 捕获 + 菜单命令），
-    // 首个视频出现时才由文件末尾的 activateGestureLayer 注册全局手势拦截器与常驻定时器；每 frame 各自判断、幂等
+    // 激活标志（hj55 稳定性回退）：拦截器改为 boot 时常驻注册，不再等首个视频——按需激活在
+    // Shadow DOM/iframe/延迟注入/observer 漏检时手势完全没反应，可靠性优先于省电；无视频时
+    // 拦截器入口有极廉价早退（无 video 直接返回），开销可忽略。activateGestureLayer 幂等
     let gtActivated = false;
     // viewport 锁定改为按需：启动时不锁无视频的普通网页，首次确认有真实视频（initVideoCore/setupPlayer）时才锁，且只执行一次
     let _viewportLocked = false;

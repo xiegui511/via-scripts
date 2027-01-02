@@ -6,7 +6,13 @@
                 const tag = el.tagName.toUpperCase();
                 if (tag !== 'SCRIPT' && tag !== 'STYLE' && tag !== 'LINK' && tag !== 'META') { if (el.classList && (el.classList.contains('gt-ui-layer') || el.classList.contains('gt-float-bar'))) continue; if (el.id === 'gt-toast-global' || el.id === 'gt-settings-overlay') continue; validSiblings++; }
             }
-            if (validSiblings <= 3 || vids[0].getAttribute('name') === 'media') return vids[0];
+            // 收紧判定（hj55）：普通页单视频直挂 body 且有少量兄弟节点时曾被误判为原生直链页，
+            // 进而劫持全页触摸。原生直链页特征：name=media，或兄弟<=1 且视频基本铺满视口，
+            // 或 URL 路径本身是媒体文件。任一满足才认定。
+            const vr = vids[0].getBoundingClientRect();
+            const fillsViewport = vr.width >= window.innerWidth * 0.9 && vr.height >= window.innerHeight * 0.7;
+            const mediaUrl = /\.(mp4|webm|mov|m4v|mkv|avi|mp3|m4a|ogg|wav)(\?|#|$)/i.test(window.location.pathname + window.location.search);
+            if (vids[0].getAttribute('name') === 'media' || mediaUrl || (validSiblings <= 1 && fillsViewport)) return vids[0];
         } return null;
     };
     // 不在顶层判定：document-start 时 document.body 通常为 null，顶层判定恒为 null；
@@ -61,7 +67,7 @@
     // 已保存配置同步走 GM_addValueChangeListener，仅在不支持时由 broadcastSavedConfig 降级到这里。
     // 跨 frame 消息无法可靠区分来源（broadcastMsg 合法地发给 top 自身，站点 JS 也能伪造），故只做严格的格式/数值校验，
     // 且绝不在消息处理里写 GM 存储：设置面板保存时已自行落盘（saveAndClose 里 setSiteMargin 等），广播只是通知各 frame 刷新样式。
-    window.addEventListener('message', (e) => {
+    window.addEventListener('message', (e) => { try {
         const d = e.data;
         if (!d || typeof d !== 'object' || typeof d.type !== 'string' || !d.type.startsWith('gt_')) return;
         // 收到预览/降级同步消息说明别处刚改了配置，失效内存缓存让本 frame 立即读到新值（不等 1 秒 TTL）
@@ -88,7 +94,7 @@
                 document.querySelectorAll('.gt-ui-layer').forEach(el => { if (el === targetEl) el.classList.add('gt-force-show'); else el.classList.remove('gt-force-show'); });
             } else document.querySelectorAll('.gt-ui-layer').forEach(el => el.classList.remove('gt-force-show'));
         }
-    });
+    } catch (err) { gtWarn('message handler', err); } });
 
     const findUp = (el, selector) => { while (el && el !== document.body && el !== document.documentElement) { if (el.matches && el.matches(selector)) return el; el = el.parentNode || el.host; } return null; };
     const isExcludedZone = (e) => { const path = (typeof e.composedPath === 'function') ? e.composedPath() : []; if (path.length > 0) { for (let el of path) { if (el.matches && el.matches(IGNORE_TOUCH_SELECTORS)) return true; } return false; } return !!findUp(e.target, IGNORE_TOUCH_SELECTORS); };
@@ -127,11 +133,10 @@
     };
 
     const getValidPlayerRoot = (video) => {
-        // 取最内层合格匹配（原实现持续覆盖 bestMatch 取最外层，UI 易挂到含侧栏/评论的过大容器）：
-        // 合格 = 尺寸 >50 且基本覆盖视频本体（宽高均 >= 视频 85%），避免误选内层小徽标/缩略容器；
-        // VIP 匹配优先于含控件栏的容器匹配（与原优先级一致），同类只取最内层第一个；
-        // 全屏元素覆盖逻辑不变。风险：个别站点内层 VIP 是纯视频包装层、双击全屏将对包装层而非外层播放器
-        // 请求全屏，站点控件可能不进全屏——需在 YouTube/Bilibili/DPlayer 等实站回归确认。
+        // hj55 回退最内层改动：取最外层合格匹配（hj53 行为）。最内层常是纯视频包装层，
+        // UI 挂上去按钮错位/被裁剪、双击全屏只全屏包装层丢站点控件，实测易失灵；
+        // 合格 = 尺寸 >50 且基本覆盖视频本体（宽高均 >= 视频 85%），避免误选小徽标/缩略容器；
+        // VIP 匹配优先于含控件栏的容器匹配（原优先级），同类持续覆盖取最外层；全屏元素覆盖不变。
         let current = video.parentNode || (video.getRootNode && video.getRootNode().host) || video;
         let vipMatch = null, controlsMatch = null, fallbackMatch = null, depth = 0;
         const vRect = video.getBoundingClientRect ? video.getBoundingClientRect() : null;
@@ -139,10 +144,10 @@
             if (current.getBoundingClientRect) {
                 const rect = current.getBoundingClientRect();
                 if (rect.width > 50 && rect.height > 50) {
-                    if (!fallbackMatch) fallbackMatch = current;
+                    fallbackMatch = current;
                     const coversVideo = !vRect || vRect.width <= 0 || vRect.height <= 0 || (rect.width >= vRect.width * 0.85 && rect.height >= vRect.height * 0.85);
-                    if (coversVideo && !vipMatch && current.matches && current.matches(VIP_SELECTORS)) vipMatch = current;
-                    if (coversVideo && !controlsMatch && current.querySelector && current.querySelector('.buttons-bar, .vjs-control-bar, .plyr__controls, .dplayer-controller, .art-controls, .bpx-player-control-wrap, .xgplayer-controls, .controls_vod')) controlsMatch = current;
+                    if (coversVideo && current.matches && current.matches(VIP_SELECTORS)) vipMatch = current;
+                    if (coversVideo && current.querySelector && current.querySelector('.buttons-bar, .vjs-control-bar, .plyr__controls, .dplayer-controller, .art-controls, .bpx-player-control-wrap, .xgplayer-controls, .controls_vod')) controlsMatch = current;
                 }
             }
             current = current.parentNode || current.host; depth++;

@@ -1,5 +1,7 @@
     const openSettingsPanel = () => {
-        if (document.getElementById('gt-settings-overlay')) return;
+        const _existOverlay = document.getElementById('gt-settings-overlay');
+        if (_existOverlay && _existOverlay.isConnected) return;
+        if (_existOverlay) _existOverlay.remove(); // 残留的断开遮罩不能挡住面板打开（hj55）
 
         const fsEl = getFullscreenEl() || document.querySelector('.gt-fullscreen-active');
         if (window.top !== window && !fsEl) return; 
@@ -387,6 +389,7 @@
         const closeAndRevert = () => {
             if (panelClosed) return; panelClosed = true;
             document.removeEventListener('keydown', onPanelKeydown, true);
+            overlay.remove(); // 先摘遮罩：后续回滚任一步抛错也不会把面板卡在屏幕上（hj55）
             toggleAdBlockStyles(originalState.adblock);
             gtColPreview = null; // 列预览从未落盘，清掉预览状态即回到存储值，不再写回原值覆盖并发标签页的改动
             refreshStoredConfigUi(); // 回滚后本 frame 按存储值整体刷新（失效缓存+CSS 变量+UI），立即生效
@@ -398,7 +401,6 @@
             broadcastMsg({ type: 'gt_col_update' }); // 通知其它 frame 清除列预览、改读存储值
             
             broadcastMsg({ type: 'gt_force_show_ui', show: false });
-            overlay.remove();
         };
 
         // Esc 关闭设置面板（C13）：等同点遮罩回滚未保存草稿、不保存；capture 抢在站点快捷键前，
@@ -410,6 +412,7 @@
         const saveAndClose = () => {
             if (panelClosed) return; panelClosed = true;
             document.removeEventListener('keydown', onPanelKeydown, true);
+            overlay.remove(); // 先摘遮罩：保存任一步抛错也不会把面板卡死在屏幕上（hj55）
             // 多标签并发缓解（B10）：站点 map 保存前重读最新存储，只覆盖本 host 的键，
             // 不用打开面板时的旧快照整表覆盖其它标签页期间的改动；标量/全局键只写本次改过的，
             // 未改动的键不写，避免覆盖并发修改。存储格式不变。
@@ -504,8 +507,6 @@
             broadcastSavedConfig({ type: 'gt_col_update' });
 
             broadcastMsg({ type: 'gt_force_show_ui', show: false });
-            overlay.remove();
-            
             showMsg(i18n.btnClose, GS.targetV);
         };
 

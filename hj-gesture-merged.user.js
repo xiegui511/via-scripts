@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj54
+// @version      72.12-hj55
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -45,8 +45,9 @@
     const gtDebugEnabled = () => { if (_gtDebug === null) { try { _gtDebug = GM_getValue('gt_debug', false) === true; } catch (e) { _gtDebug = false; } } return _gtDebug; };
     const gtWarn = (ctx, e) => { if (gtDebugEnabled()) console.warn('[hj-gesture]', ctx, e); };
 
-    // 按需激活标志：无视频页面只保留廉价引导层（MutationObserver + play/loadedmetadata 捕获 + 菜单命令），
-    // 首个视频出现时才由文件末尾的 activateGestureLayer 注册全局手势拦截器与常驻定时器；每 frame 各自判断、幂等
+    // 激活标志（hj55 稳定性回退）：拦截器改为 boot 时常驻注册，不再等首个视频——按需激活在
+    // Shadow DOM/iframe/延迟注入/observer 漏检时手势完全没反应，可靠性优先于省电；无视频时
+    // 拦截器入口有极廉价早退（无 video 直接返回），开销可忽略。activateGestureLayer 幂等
     let gtActivated = false;
     // viewport 锁定改为按需：启动时不锁无视频的普通网页，首次确认有真实视频（initVideoCore/setupPlayer）时才锁，且只执行一次
     let _viewportLocked = false;
@@ -257,6 +258,9 @@
         const m = el && _gtSavedInline.get(el);
         if (!m) return;
         m.forEach((orig, prop) => {
+            // touch-action/overscroll 已回退为常驻（hj55）：手势结束不清，否则下次滑动又被浏览器滚动接管；
+            // 浏览器在 touchstart 前就按 touch-action 决定滚动接管，手势开始时才加太晚、滑动易中断
+            if (prop === 'touch-action' || prop === 'overscroll-behavior') return;
             if (orig.value) el.style.setProperty(prop, orig.value, orig.priority);
             else el.style.removeProperty(prop);
         });
@@ -269,6 +273,14 @@
             setGestureStyle(root, 'touch-action', 'var(--gt-touch-action, none)');
             setGestureStyle(root, 'overscroll-behavior', 'none');
         }
+    };
+    // 常驻触摸样式（hj55 回退 B11）：播放器根/视频一经确认就常驻 touch-action/overscroll，
+    // 与 hj53 行为一致；XMode 纵滑滚动仍由 --gt-touch-action 变量控制（pan-y 时放行）
+    const applyResidentTouchStyles = (video, root) => {
+        try {
+            if (video && video.style) { video.style.setProperty('touch-action', 'var(--gt-touch-action, none)', 'important'); video.style.setProperty('overscroll-behavior', 'none', 'important'); }
+            if (root && root !== video && root.style) { root.style.setProperty('touch-action', 'var(--gt-touch-action, none)', 'important'); root.style.setProperty('overscroll-behavior', 'none', 'important'); }
+        } catch (e) { gtWarn('resident touch styles', e); }
     };
     const clearVideoGestureStyles = (video, root) => {
         clearGestureStyles(video);
@@ -551,14 +563,17 @@
     //（续播/音量恢复/缩放都在使用时现读存储，监听只会带来无谓 churn）
     const GT_CONFIG_KEYS = ['gt_ui_margins', 'gt_x_mode_sites', 'gt_ambient_sites', 'gt_gestures_sites', 'gt_gestures_global', 'gt_float_sites', 'gt_float_global', 'gt_pb_sites', 'gt_pb_color', 'gt_pb_opacity', 'gt_pb_windowed', 'gt_pb_fullscreen', 'gt_pb_history', 'gt_col_l', 'gt_col_r', 'gt_btn_pos_sites', 'gt_seek_sec', 'gt_seek_mode', 'gt_fps', 'gt_resume_playback', 'gt_block_ads', 'gt_vol_boost', 'gt_buffer_sec', 'gt_debug'];
     if (typeof GM_addValueChangeListener === 'function') {
+        // 逐键 try（hj55）：Via 等环境实现不完整时单个键抛错不中断启动、也不连累其余键；
+        // 任一键注册失败则 gmValueListenerOk=false，保存时同时降级广播（重复刷新幂等无害）
+        let _gmListenerAllOk = true;
         try {
-            GT_CONFIG_KEYS.forEach(key => GM_addValueChangeListener(key, (k, oldValue, newValue, remote) => {
+            GT_CONFIG_KEYS.forEach(key => { try { GM_addValueChangeListener(key, (k, oldValue, newValue, remote) => {
                 // remote=false 是本 frame 自己写的，写入处已同步刷新本地 UI，跳过避免重复刷新；
                 // remote=true 来自其它 frame/标签页，增量刷新（函数本身幂等，双保险）
                 if (!remote) return;
                 try { refreshConfigKey(k, newValue); } catch (e) { gtWarn('config listener ' + k, e); }
-            }));
-            gmValueListenerOk = true;
+            }); } catch (e) { _gmListenerAllOk = false; gtWarn('config listener register ' + key, e); } });
+            gmValueListenerOk = _gmListenerAllOk;
         } catch (e) { gmValueListenerOk = false; gtWarn('config listener register', e); } // 注册失败（如 Via 不支持）降级 postMessage 广播
     }
 
@@ -578,7 +593,13 @@
                 const tag = el.tagName.toUpperCase();
                 if (tag !== 'SCRIPT' && tag !== 'STYLE' && tag !== 'LINK' && tag !== 'META') { if (el.classList && (el.classList.contains('gt-ui-layer') || el.classList.contains('gt-float-bar'))) continue; if (el.id === 'gt-toast-global' || el.id === 'gt-settings-overlay') continue; validSiblings++; }
             }
-            if (validSiblings <= 3 || vids[0].getAttribute('name') === 'media') return vids[0];
+            // 收紧判定（hj55）：普通页单视频直挂 body 且有少量兄弟节点时曾被误判为原生直链页，
+            // 进而劫持全页触摸。原生直链页特征：name=media，或兄弟<=1 且视频基本铺满视口，
+            // 或 URL 路径本身是媒体文件。任一满足才认定。
+            const vr = vids[0].getBoundingClientRect();
+            const fillsViewport = vr.width >= window.innerWidth * 0.9 && vr.height >= window.innerHeight * 0.7;
+            const mediaUrl = /\.(mp4|webm|mov|m4v|mkv|avi|mp3|m4a|ogg|wav)(\?|#|$)/i.test(window.location.pathname + window.location.search);
+            if (vids[0].getAttribute('name') === 'media' || mediaUrl || (validSiblings <= 1 && fillsViewport)) return vids[0];
         } return null;
     };
     // 不在顶层判定：document-start 时 document.body 通常为 null，顶层判定恒为 null；
@@ -633,7 +654,7 @@
     // 已保存配置同步走 GM_addValueChangeListener，仅在不支持时由 broadcastSavedConfig 降级到这里。
     // 跨 frame 消息无法可靠区分来源（broadcastMsg 合法地发给 top 自身，站点 JS 也能伪造），故只做严格的格式/数值校验，
     // 且绝不在消息处理里写 GM 存储：设置面板保存时已自行落盘（saveAndClose 里 setSiteMargin 等），广播只是通知各 frame 刷新样式。
-    window.addEventListener('message', (e) => {
+    window.addEventListener('message', (e) => { try {
         const d = e.data;
         if (!d || typeof d !== 'object' || typeof d.type !== 'string' || !d.type.startsWith('gt_')) return;
         // 收到预览/降级同步消息说明别处刚改了配置，失效内存缓存让本 frame 立即读到新值（不等 1 秒 TTL）
@@ -660,7 +681,7 @@
                 document.querySelectorAll('.gt-ui-layer').forEach(el => { if (el === targetEl) el.classList.add('gt-force-show'); else el.classList.remove('gt-force-show'); });
             } else document.querySelectorAll('.gt-ui-layer').forEach(el => el.classList.remove('gt-force-show'));
         }
-    });
+    } catch (err) { gtWarn('message handler', err); } });
 
     const findUp = (el, selector) => { while (el && el !== document.body && el !== document.documentElement) { if (el.matches && el.matches(selector)) return el; el = el.parentNode || el.host; } return null; };
     const isExcludedZone = (e) => { const path = (typeof e.composedPath === 'function') ? e.composedPath() : []; if (path.length > 0) { for (let el of path) { if (el.matches && el.matches(IGNORE_TOUCH_SELECTORS)) return true; } return false; } return !!findUp(e.target, IGNORE_TOUCH_SELECTORS); };
@@ -699,11 +720,10 @@
     };
 
     const getValidPlayerRoot = (video) => {
-        // 取最内层合格匹配（原实现持续覆盖 bestMatch 取最外层，UI 易挂到含侧栏/评论的过大容器）：
-        // 合格 = 尺寸 >50 且基本覆盖视频本体（宽高均 >= 视频 85%），避免误选内层小徽标/缩略容器；
-        // VIP 匹配优先于含控件栏的容器匹配（与原优先级一致），同类只取最内层第一个；
-        // 全屏元素覆盖逻辑不变。风险：个别站点内层 VIP 是纯视频包装层、双击全屏将对包装层而非外层播放器
-        // 请求全屏，站点控件可能不进全屏——需在 YouTube/Bilibili/DPlayer 等实站回归确认。
+        // hj55 回退最内层改动：取最外层合格匹配（hj53 行为）。最内层常是纯视频包装层，
+        // UI 挂上去按钮错位/被裁剪、双击全屏只全屏包装层丢站点控件，实测易失灵；
+        // 合格 = 尺寸 >50 且基本覆盖视频本体（宽高均 >= 视频 85%），避免误选小徽标/缩略容器；
+        // VIP 匹配优先于含控件栏的容器匹配（原优先级），同类持续覆盖取最外层；全屏元素覆盖不变。
         let current = video.parentNode || (video.getRootNode && video.getRootNode().host) || video;
         let vipMatch = null, controlsMatch = null, fallbackMatch = null, depth = 0;
         const vRect = video.getBoundingClientRect ? video.getBoundingClientRect() : null;
@@ -711,10 +731,10 @@
             if (current.getBoundingClientRect) {
                 const rect = current.getBoundingClientRect();
                 if (rect.width > 50 && rect.height > 50) {
-                    if (!fallbackMatch) fallbackMatch = current;
+                    fallbackMatch = current;
                     const coversVideo = !vRect || vRect.width <= 0 || vRect.height <= 0 || (rect.width >= vRect.width * 0.85 && rect.height >= vRect.height * 0.85);
-                    if (coversVideo && !vipMatch && current.matches && current.matches(VIP_SELECTORS)) vipMatch = current;
-                    if (coversVideo && !controlsMatch && current.querySelector && current.querySelector('.buttons-bar, .vjs-control-bar, .plyr__controls, .dplayer-controller, .art-controls, .bpx-player-control-wrap, .xgplayer-controls, .controls_vod')) controlsMatch = current;
+                    if (coversVideo && current.matches && current.matches(VIP_SELECTORS)) vipMatch = current;
+                    if (coversVideo && current.querySelector && current.querySelector('.buttons-bar, .vjs-control-bar, .plyr__controls, .dplayer-controller, .art-controls, .bpx-player-control-wrap, .xgplayer-controls, .controls_vod')) controlsMatch = current;
                 }
             }
             current = current.parentNode || current.host; depth++;
@@ -895,7 +915,7 @@
 
     const forceSyncFullscreenUI = (ev) => {
         const isFsChange = !!(ev && ev.type && /fullscreen/i.test(ev.type));
-        const sync = () => {
+        const sync = () => { try {
             const fsEl = getFullscreenEl();
             if (!fsEl) {
                 if (isFsChange) {
@@ -919,7 +939,7 @@
             });
             applyXModeCss();
             syncAllFloatBars();
-        };
+        } catch (e) { gtWarn('fullscreen sync', e); } };
         // 连续全屏/方向事件只保留最后一组同步，避免多组 150/600ms 定时器排队重复跑
         forceSyncFullscreenUI._timers.forEach(clearTimeout);
         forceSyncFullscreenUI._timers = [setTimeout(sync, 150), setTimeout(sync, 600)];
@@ -990,8 +1010,9 @@
                 if (!fn) return Promise.reject(new Error('no fullscreen api'));
                 try { const p = fn.call(el); return (p && p.then) ? p : Promise.resolve(); } catch (e) { return Promise.reject(e); }
             };
-            // 站点视频优先全屏 <video> 本身，和站点自带 H5 行为一致；失败再退容器
-            tryReq(video || container).catch(() => tryReq(container)).catch((e) => { gtWarn('native fullscreen request', e); fallbackFs(); });
+            // 容器优先全屏（hj55 回退）：全屏 <video> 本身会把 UI 层/站点控件留在全屏外，
+            // 手势按钮全失灵；容器失败再退 video，再失败走伪全屏
+            tryReq(container).catch(() => tryReq(video)).catch((e) => { gtWarn('native fullscreen request', e); fallbackFs(); });
         }
     };
 
@@ -1281,7 +1302,8 @@
                     .gt-player-root [class*="video-notice"], .gt-player-root [class*="video_notice"],
                     .gt-player-root .video-tips, .gt-player-root .player-tips,
                     .gt-player-root [id*="player_pause"], .gt-player-root [class*="player_pause"], 
-                    .gt-player-root [title*="关闭广告"], .gt-player-root [title="广告"],
+                    .gt-player-root [title*="关闭广告"], .gt-player-root [title="广告"], .gt-player-root [title*="广告"],
+                    .gt-player-root [class*="ad_box"], .gt-player-root [class*="ad-wrap"], .gt-player-root [class*="video-tips"], .gt-player-root [class*="player-tips"],
                     .gt-player-root a[href*="mms0.baidu.com"], .gt-player-root img[src*="mms0.baidu.com"] { 
                         opacity: 0 !important; pointer-events: none !important; position: absolute !important; z-index: -2147483648 !important; 
                     }
@@ -1300,7 +1322,9 @@
     let hasInjectedAdblock = false;
 
     const openSettingsPanel = () => {
-        if (document.getElementById('gt-settings-overlay')) return;
+        const _existOverlay = document.getElementById('gt-settings-overlay');
+        if (_existOverlay && _existOverlay.isConnected) return;
+        if (_existOverlay) _existOverlay.remove(); // 残留的断开遮罩不能挡住面板打开（hj55）
 
         const fsEl = getFullscreenEl() || document.querySelector('.gt-fullscreen-active');
         if (window.top !== window && !fsEl) return; 
@@ -1688,6 +1712,7 @@
         const closeAndRevert = () => {
             if (panelClosed) return; panelClosed = true;
             document.removeEventListener('keydown', onPanelKeydown, true);
+            overlay.remove(); // 先摘遮罩：后续回滚任一步抛错也不会把面板卡在屏幕上（hj55）
             toggleAdBlockStyles(originalState.adblock);
             gtColPreview = null; // 列预览从未落盘，清掉预览状态即回到存储值，不再写回原值覆盖并发标签页的改动
             refreshStoredConfigUi(); // 回滚后本 frame 按存储值整体刷新（失效缓存+CSS 变量+UI），立即生效
@@ -1699,7 +1724,6 @@
             broadcastMsg({ type: 'gt_col_update' }); // 通知其它 frame 清除列预览、改读存储值
             
             broadcastMsg({ type: 'gt_force_show_ui', show: false });
-            overlay.remove();
         };
 
         // Esc 关闭设置面板（C13）：等同点遮罩回滚未保存草稿、不保存；capture 抢在站点快捷键前，
@@ -1711,6 +1735,7 @@
         const saveAndClose = () => {
             if (panelClosed) return; panelClosed = true;
             document.removeEventListener('keydown', onPanelKeydown, true);
+            overlay.remove(); // 先摘遮罩：保存任一步抛错也不会把面板卡死在屏幕上（hj55）
             // 多标签并发缓解（B10）：站点 map 保存前重读最新存储，只覆盖本 host 的键，
             // 不用打开面板时的旧快照整表覆盖其它标签页期间的改动；标量/全局键只写本次改过的，
             // 未改动的键不写，避免覆盖并发修改。存储格式不变。
@@ -1805,8 +1830,6 @@
             broadcastSavedConfig({ type: 'gt_col_update' });
 
             broadcastMsg({ type: 'gt_force_show_ui', show: false });
-            overlay.remove();
-            
             showMsg(i18n.btnClose, GS.targetV);
         };
 
@@ -2404,9 +2427,12 @@
         layoutColumns(root, video, btns);
     };
 
-    // 只管显隐与隐藏计时（A6）：图标/布局刷新由调用方按需先行 renderIcons/layoutColumns/updateUIState
+    // hj55 回退 A6 拆分调用约定：wakeUpUI 恢复先做完整 updateUIState 再显隐计时。
+    // 拆分后多处调用点只 wakeUpUI 不刷新，图标/布局停留在旧状态（按钮消失/错位）；
+    // 图标已有 diff、布局开销可接受，可靠性优先。
     const wakeUpUI = (root, video) => {
         if (!video || !video.gtUI) return;
+        try { updateUIState(root, video); } catch (e) { gtWarn('wakeUpUI refresh', e); }
         const uiLayer = video.gtUI;
 
         uiLayer.classList.add('gt-ui-visible');
@@ -3121,18 +3147,47 @@
         if (!video || !document.body) return;
         video.dataset.gtIsNaked = 'false';
         video.gtRoot = document.body;
+        applyResidentTouchStyles(video, null);
         // touch-action/overscroll 不再常驻（B11），onStart 手势开始时才加、结束且无缩放时移除还原
         if (!video.gtUI) video.gtUI = buildUI(document.body, video);
         initVideoCore(video);
     };
     const scanAndInitCore = () => {
-        if (document.hidden) return; // 页面不可见时不扫描，回到前台由 visibilitychange/boot 补上
-        refreshNativeVideoEl();
-        const vids = Array.from(document.getElementsByTagName('video'));
-        if (nativeVideoEl || vids.length) activateGestureLayer();
-        if (nativeVideoEl) setupNativeVideo(nativeVideoEl);
-        // 只处理未初始化的视频，已初始化的不再重复走 initVideoCore
-        vids.filter(v => !v.dataset.gtCoreInit).forEach(initVideoCore);
+        // hj55：不再因 document.hidden 跳过扫描——后台预渲染/切回前台时序下曾漏初始化；
+        // 扫描本身廉价，异常隔离不中断看门狗
+        try {
+            refreshNativeVideoEl();
+            const vids = Array.from(document.getElementsByTagName('video'));
+            activateGestureLayer();
+            if (nativeVideoEl) setupNativeVideo(nativeVideoEl);
+            vids.filter(v => !v.dataset.gtCoreInit).forEach(v => { try { initVideoCore(v); } catch (e) { gtWarn('initVideoCore scan', e); } });
+        } catch (e) { gtWarn('scanAndInitCore', e); }
+    };
+    // 自愈看门狗（hj55）：安全网周期检查已注册视频，UI/悬浮栏被站点移除、状态丢失时重建，
+    // destroy 后仍在页面的视频重新初始化；每视频独立 try，单个异常不连累其余
+    const gtWatchdog = () => {
+        try { cleanupDisconnectedVideos(); } catch (e) { gtWarn('watchdog cleanup', e); }
+        scanAndInitCore();
+        gtVideoRegistry.forEach(v => {
+            try {
+                if (!v.isConnected) return;
+                if (!v.gtState) v.gtState = createVideoState();
+                if (!v.gtState.abLoop) v.gtState.abLoop = { state: 0, a: -1, b: -1 };
+                if (!v.gtFloatBar || !v.gtFloatBar.isConnected) {
+                    const fBar = document.createElement('div'); fBar.className = 'gt-float-bar';
+                    (document.body || document.documentElement).appendChild(fBar); v.gtFloatBar = fBar;
+                }
+                if (v.dataset.gtIsPreview === 'true') return;
+                if (!v.gtUI || !v.gtUI.isConnected) {
+                    if (v.gtUI) v.gtUI = null;
+                    if (nativeVideoEl === v) setupNativeVideo(v);
+                    else if (v.gtRoot && v.gtRoot.isConnected) checkAndBuildUI(v.gtRoot, v);
+                    else { delete v.dataset.gtSetupDone; setupPlayer(v); }
+                }
+                if (!v.dataset.gtCoreInit) initVideoCore(v);
+                applyResidentTouchStyles(v, v.gtRoot);
+            } catch (e) { gtWarn('watchdog heal', e); }
+        });
     };
 
     // MutationObserver 只在 DOM 增删含 video 时 debounce 250ms 后扫描/回收；
@@ -3193,7 +3248,7 @@
     let _scanSafetyTimer = null;
     const startScanSafetyNet = () => {
         if (_scanSafetyTimer) return;
-        _scanSafetyTimer = setInterval(() => { cleanupDisconnectedVideos(); scanAndInitCore(); }, observerOk ? 5000 : 1500);
+        _scanSafetyTimer = setInterval(gtWatchdog, observerOk ? 5000 : 1500);
     };
     let _guideStarted = false;
     const startGuideLayer = () => {
@@ -3233,6 +3288,7 @@
         if (!root || root === document.body || root === document.documentElement) return false;
 
         ensureViewportLock(); // 已确认是真实播放器（非预览），按需锁定 viewport，幂等只执行一次
+        applyResidentTouchStyles(video, root); // hj55：touch-action 常驻，滑动不被浏览器滚动接管
         // 视频样式副作用收敛（B11）：touch-action/overscroll/transition/will-change 不在此常驻，
         // 由 onStart 在手势开始时加、onEnd 无缩放时移除；缩放状态下保留（transform 持久需要）
 
@@ -3328,6 +3384,9 @@
     };
 
     const onStart = (e) => {
+        // 常驻拦截器廉价早退（hj55）：无 video 且触摸路径不含 VIDEO 时不跑排除区/命中逻辑
+        if (!nativeVideoEl && document.getElementsByTagName('video').length === 0
+            && !(typeof e.composedPath === 'function' && e.composedPath().some(el => el && el.tagName === 'VIDEO'))) return;
         const isEx = isExcludedZone(e);
         // 只清站点残留的全屏/UI 类；脚本自己的模拟全屏（.gt-fullscreen-active）不能被一次触摸摘掉
         if (!getFS() && !isEx && !document.querySelector('.gt-fullscreen-active')) {
@@ -3341,7 +3400,11 @@
         // 先更新 GS.targetV/GS.targetP 再算 isFS：原实现用上一次触摸的旧 GS.targetP 判断全屏，
         // 首次触摸/切换目标视频时判断过期。native 直链不走 identify（其 root 为 body 会被 identify 判空）
         if (!nativeVideoEl || !nativeVideoEl.isConnected) refreshNativeVideoEl();
-        const isNativeTouch = !!(nativeVideoEl && nativeVideoEl.isConnected);
+        // hj55：原生视频只接管落在它身上的触摸；此前只要 nativeVideoEl 存在就劫持全页触摸，
+        // 误判时页面其它区域滑动/点击全被手势吞掉（典型失灵）
+        const _touchPt = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+        const _nativeHit = !!(nativeVideoEl && nativeVideoEl.isConnected && _touchPt && _touchPt.clientX !== undefined && (() => { const r = nativeVideoEl.getBoundingClientRect(); return r.width > 0 && _touchPt.clientX >= r.left && _touchPt.clientX <= r.right && _touchPt.clientY >= r.top && _touchPt.clientY <= r.bottom; })());
+        const isNativeTouch = _nativeHit;
         if (isNativeTouch) {
             GS.targetV = nativeVideoEl;
             GS.targetP = document.body;
@@ -3807,6 +3870,11 @@
     };
 
     const onPointerIntercept = (e) => {
+        // 常驻拦截器的极廉价早退（hj55）：页面无任何 video 且不在手势/屏蔽期时直接放行，
+        // 不跑排除区选择器匹配；Shadow 内视频靠 composedPath 命中判断
+        if (!GS.isTouch && !GS.action && Date.now() >= GS.blockGestureUntil && !nativeVideoEl
+            && document.getElementsByTagName('video').length === 0
+            && !(typeof e.composedPath === 'function' && e.composedPath().some(el => el && el.tagName === 'VIDEO'))) return;
         const isEx = isExcludedZone(e);
         if (isEx) { GS.enforceStateUntil = 0; GS.enforceTarget = null; }
         // 同一事件只 identify 一次并复用（identify 含 elementsFromPoint/矩形兜底，重复算很贵；其 gtRoot 赋值副作用幂等）
@@ -3867,28 +3935,36 @@
     // 由初始扫描/observer 覆盖，触摸可用；菜单命令与引导层常驻，无视频时打开设置/复制菜单不依赖激活。
     const activateGestureLayer = () => {
         if (gtActivated) return false;
-        gtActivated = true;
+        gtActivated = true; // 先置位防重入；注册失败由 boot 的看门狗/重复扫描再试（下方 catch 复位）
         const pOpt = { passive: false, capture: true };
         document.addEventListener('touchstart', onStart, pOpt); document.addEventListener('touchmove', onMove, pOpt); document.addEventListener('touchend', onEnd, pOpt); document.addEventListener('touchcancel', onEnd, pOpt);
         ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick'].forEach(evt => {
             document.addEventListener(evt, onPointerIntercept, { capture: true, passive: false });
         });
-        startToggleTextTimer();
-        startFullscreenCleanupTimer();
-        startScanSafetyNet();
+        try {
+            startToggleTextTimer();
+            startFullscreenCleanupTimer();
+            startScanSafetyNet();
+        } catch (e) { gtWarn('activate timers', e); }
         return true;
     };
 
     // 集中启动顺序：引导层先行（observer+play 捕获），再初始扫描（已有视频立即激活+初始化，
     // native 判定在此/DOMContentLoaded 时执行而非 document-start 顶层），无视频则保持廉价引导状态
     const boot = () => {
-        startGuideLayer();
+        // hj55 稳定性：每步独立 try，任一步异常不中断后续初始化；拦截器常驻注册（回退按需激活），
+        // DOMContentLoaded 后数秒内多次扫描，覆盖延迟注入/框架水合晚到视频；看门狗安全网常驻
+        const step = (name, fn) => { try { fn(); } catch (e) { gtWarn('boot ' + name, e); } };
+        step('guide', startGuideLayer);
+        step('activate', activateGestureLayer);
+        step('safety-net', startScanSafetyNet);
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => scanAndInitCore(), { once: true });
+            document.addEventListener('DOMContentLoaded', () => { scanAndInitCore(); [500, 1500, 3000, 6000].forEach(ms => setTimeout(scanAndInitCore, ms)); }, { once: true });
+        } else {
+            [500, 1500, 3000, 6000].forEach(ms => setTimeout(scanAndInitCore, ms));
         }
         document.addEventListener('visibilitychange', () => { if (!document.hidden) scanAndInitCore(); });
-        scanAndInitCore();
-        if (!observerOk && !gtActivated) startScanSafetyNet(); // 无 MutationObserver 环境例外：保留轮询发现暂停插入的视频
+        step('initial-scan', scanAndInitCore);
     };
     boot();
 

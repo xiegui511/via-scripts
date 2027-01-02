@@ -165,14 +165,17 @@
     //（续播/音量恢复/缩放都在使用时现读存储，监听只会带来无谓 churn）
     const GT_CONFIG_KEYS = ['gt_ui_margins', 'gt_x_mode_sites', 'gt_ambient_sites', 'gt_gestures_sites', 'gt_gestures_global', 'gt_float_sites', 'gt_float_global', 'gt_pb_sites', 'gt_pb_color', 'gt_pb_opacity', 'gt_pb_windowed', 'gt_pb_fullscreen', 'gt_pb_history', 'gt_col_l', 'gt_col_r', 'gt_btn_pos_sites', 'gt_seek_sec', 'gt_seek_mode', 'gt_fps', 'gt_resume_playback', 'gt_block_ads', 'gt_vol_boost', 'gt_buffer_sec', 'gt_debug'];
     if (typeof GM_addValueChangeListener === 'function') {
+        // 逐键 try（hj55）：Via 等环境实现不完整时单个键抛错不中断启动、也不连累其余键；
+        // 任一键注册失败则 gmValueListenerOk=false，保存时同时降级广播（重复刷新幂等无害）
+        let _gmListenerAllOk = true;
         try {
-            GT_CONFIG_KEYS.forEach(key => GM_addValueChangeListener(key, (k, oldValue, newValue, remote) => {
+            GT_CONFIG_KEYS.forEach(key => { try { GM_addValueChangeListener(key, (k, oldValue, newValue, remote) => {
                 // remote=false 是本 frame 自己写的，写入处已同步刷新本地 UI，跳过避免重复刷新；
                 // remote=true 来自其它 frame/标签页，增量刷新（函数本身幂等，双保险）
                 if (!remote) return;
                 try { refreshConfigKey(k, newValue); } catch (e) { gtWarn('config listener ' + k, e); }
-            }));
-            gmValueListenerOk = true;
+            }); } catch (e) { _gmListenerAllOk = false; gtWarn('config listener register ' + key, e); } });
+            gmValueListenerOk = _gmListenerAllOk;
         } catch (e) { gmValueListenerOk = false; gtWarn('config listener register', e); } // 注册失败（如 Via 不支持）降级 postMessage 广播
     }
 

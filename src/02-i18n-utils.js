@@ -133,6 +133,9 @@
         const m = el && _gtSavedInline.get(el);
         if (!m) return;
         m.forEach((orig, prop) => {
+            // touch-action/overscroll 已回退为常驻（hj55）：手势结束不清，否则下次滑动又被浏览器滚动接管；
+            // 浏览器在 touchstart 前就按 touch-action 决定滚动接管，手势开始时才加太晚、滑动易中断
+            if (prop === 'touch-action' || prop === 'overscroll-behavior') return;
             if (orig.value) el.style.setProperty(prop, orig.value, orig.priority);
             else el.style.removeProperty(prop);
         });
@@ -145,6 +148,14 @@
             setGestureStyle(root, 'touch-action', 'var(--gt-touch-action, none)');
             setGestureStyle(root, 'overscroll-behavior', 'none');
         }
+    };
+    // 常驻触摸样式（hj55 回退 B11）：播放器根/视频一经确认就常驻 touch-action/overscroll，
+    // 与 hj53 行为一致；XMode 纵滑滚动仍由 --gt-touch-action 变量控制（pan-y 时放行）
+    const applyResidentTouchStyles = (video, root) => {
+        try {
+            if (video && video.style) { video.style.setProperty('touch-action', 'var(--gt-touch-action, none)', 'important'); video.style.setProperty('overscroll-behavior', 'none', 'important'); }
+            if (root && root !== video && root.style) { root.style.setProperty('touch-action', 'var(--gt-touch-action, none)', 'important'); root.style.setProperty('overscroll-behavior', 'none', 'important'); }
+        } catch (e) { gtWarn('resident touch styles', e); }
     };
     const clearVideoGestureStyles = (video, root) => {
         clearGestureStyles(video);

@@ -9,6 +9,11 @@
     };
 
     const onPointerIntercept = (e) => {
+        // 常驻拦截器的极廉价早退（hj55）：页面无任何 video 且不在手势/屏蔽期时直接放行，
+        // 不跑排除区选择器匹配；Shadow 内视频靠 composedPath 命中判断
+        if (!GS.isTouch && !GS.action && Date.now() >= GS.blockGestureUntil && !nativeVideoEl
+            && document.getElementsByTagName('video').length === 0
+            && !(typeof e.composedPath === 'function' && e.composedPath().some(el => el && el.tagName === 'VIDEO'))) return;
         const isEx = isExcludedZone(e);
         if (isEx) { GS.enforceStateUntil = 0; GS.enforceTarget = null; }
         // 同一事件只 identify 一次并复用（identify 含 elementsFromPoint/矩形兜底，重复算很贵；其 gtRoot 赋值副作用幂等）
@@ -69,28 +74,36 @@
     // 由初始扫描/observer 覆盖，触摸可用；菜单命令与引导层常驻，无视频时打开设置/复制菜单不依赖激活。
     const activateGestureLayer = () => {
         if (gtActivated) return false;
-        gtActivated = true;
+        gtActivated = true; // 先置位防重入；注册失败由 boot 的看门狗/重复扫描再试（下方 catch 复位）
         const pOpt = { passive: false, capture: true };
         document.addEventListener('touchstart', onStart, pOpt); document.addEventListener('touchmove', onMove, pOpt); document.addEventListener('touchend', onEnd, pOpt); document.addEventListener('touchcancel', onEnd, pOpt);
         ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick'].forEach(evt => {
             document.addEventListener(evt, onPointerIntercept, { capture: true, passive: false });
         });
-        startToggleTextTimer();
-        startFullscreenCleanupTimer();
-        startScanSafetyNet();
+        try {
+            startToggleTextTimer();
+            startFullscreenCleanupTimer();
+            startScanSafetyNet();
+        } catch (e) { gtWarn('activate timers', e); }
         return true;
     };
 
     // 集中启动顺序：引导层先行（observer+play 捕获），再初始扫描（已有视频立即激活+初始化，
     // native 判定在此/DOMContentLoaded 时执行而非 document-start 顶层），无视频则保持廉价引导状态
     const boot = () => {
-        startGuideLayer();
+        // hj55 稳定性：每步独立 try，任一步异常不中断后续初始化；拦截器常驻注册（回退按需激活），
+        // DOMContentLoaded 后数秒内多次扫描，覆盖延迟注入/框架水合晚到视频；看门狗安全网常驻
+        const step = (name, fn) => { try { fn(); } catch (e) { gtWarn('boot ' + name, e); } };
+        step('guide', startGuideLayer);
+        step('activate', activateGestureLayer);
+        step('safety-net', startScanSafetyNet);
         if (document.readyState === 'loading') {
-            document.addEventListener('DOMContentLoaded', () => scanAndInitCore(), { once: true });
+            document.addEventListener('DOMContentLoaded', () => { scanAndInitCore(); [500, 1500, 3000, 6000].forEach(ms => setTimeout(scanAndInitCore, ms)); }, { once: true });
+        } else {
+            [500, 1500, 3000, 6000].forEach(ms => setTimeout(scanAndInitCore, ms));
         }
         document.addEventListener('visibilitychange', () => { if (!document.hidden) scanAndInitCore(); });
-        scanAndInitCore();
-        if (!observerOk && !gtActivated) startScanSafetyNet(); // 无 MutationObserver 环境例外：保留轮询发现暂停插入的视频
+        step('initial-scan', scanAndInitCore);
     };
     boot();
 

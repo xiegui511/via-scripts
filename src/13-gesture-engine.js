@@ -48,6 +48,9 @@
     };
 
     const onStart = (e) => {
+        // 常驻拦截器廉价早退（hj55）：无 video 且触摸路径不含 VIDEO 时不跑排除区/命中逻辑
+        if (!nativeVideoEl && document.getElementsByTagName('video').length === 0
+            && !(typeof e.composedPath === 'function' && e.composedPath().some(el => el && el.tagName === 'VIDEO'))) return;
         const isEx = isExcludedZone(e);
         // 只清站点残留的全屏/UI 类；脚本自己的模拟全屏（.gt-fullscreen-active）不能被一次触摸摘掉
         if (!getFS() && !isEx && !document.querySelector('.gt-fullscreen-active')) {
@@ -61,7 +64,11 @@
         // 先更新 GS.targetV/GS.targetP 再算 isFS：原实现用上一次触摸的旧 GS.targetP 判断全屏，
         // 首次触摸/切换目标视频时判断过期。native 直链不走 identify（其 root 为 body 会被 identify 判空）
         if (!nativeVideoEl || !nativeVideoEl.isConnected) refreshNativeVideoEl();
-        const isNativeTouch = !!(nativeVideoEl && nativeVideoEl.isConnected);
+        // hj55：原生视频只接管落在它身上的触摸；此前只要 nativeVideoEl 存在就劫持全页触摸，
+        // 误判时页面其它区域滑动/点击全被手势吞掉（典型失灵）
+        const _touchPt = (e.touches && e.touches[0]) || (e.changedTouches && e.changedTouches[0]) || e;
+        const _nativeHit = !!(nativeVideoEl && nativeVideoEl.isConnected && _touchPt && _touchPt.clientX !== undefined && (() => { const r = nativeVideoEl.getBoundingClientRect(); return r.width > 0 && _touchPt.clientX >= r.left && _touchPt.clientX <= r.right && _touchPt.clientY >= r.top && _touchPt.clientY <= r.bottom; })());
+        const isNativeTouch = _nativeHit;
         if (isNativeTouch) {
             GS.targetV = nativeVideoEl;
             GS.targetP = document.body;

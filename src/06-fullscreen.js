@@ -151,7 +151,7 @@
 
     const forceSyncFullscreenUI = (ev) => {
         const isFsChange = !!(ev && ev.type && /fullscreen/i.test(ev.type));
-        const sync = () => {
+        const sync = () => { try {
             const fsEl = getFullscreenEl();
             if (!fsEl) {
                 if (isFsChange) {
@@ -175,7 +175,7 @@
             });
             applyXModeCss();
             syncAllFloatBars();
-        };
+        } catch (e) { gtWarn('fullscreen sync', e); } };
         // 连续全屏/方向事件只保留最后一组同步，避免多组 150/600ms 定时器排队重复跑
         forceSyncFullscreenUI._timers.forEach(clearTimeout);
         forceSyncFullscreenUI._timers = [setTimeout(sync, 150), setTimeout(sync, 600)];
@@ -246,8 +246,9 @@
                 if (!fn) return Promise.reject(new Error('no fullscreen api'));
                 try { const p = fn.call(el); return (p && p.then) ? p : Promise.resolve(); } catch (e) { return Promise.reject(e); }
             };
-            // 站点视频优先全屏 <video> 本身，和站点自带 H5 行为一致；失败再退容器
-            tryReq(video || container).catch(() => tryReq(container)).catch((e) => { gtWarn('native fullscreen request', e); fallbackFs(); });
+            // 容器优先全屏（hj55 回退）：全屏 <video> 本身会把 UI 层/站点控件留在全屏外，
+            // 手势按钮全失灵；容器失败再退 video，再失败走伪全屏
+            tryReq(container).catch(() => tryReq(video)).catch((e) => { gtWarn('native fullscreen request', e); fallbackFs(); });
         }
     };
 

@@ -283,7 +283,8 @@
                     .gt-player-root [class*="video-notice"], .gt-player-root [class*="video_notice"],
                     .gt-player-root .video-tips, .gt-player-root .player-tips,
                     .gt-player-root [id*="player_pause"], .gt-player-root [class*="player_pause"], 
-                    .gt-player-root [title*="关闭广告"], .gt-player-root [title="广告"],
+                    .gt-player-root [title*="关闭广告"], .gt-player-root [title="广告"], .gt-player-root [title*="广告"],
+                    .gt-player-root [class*="ad_box"], .gt-player-root [class*="ad-wrap"], .gt-player-root [class*="video-tips"], .gt-player-root [class*="player-tips"],
                     .gt-player-root a[href*="mms0.baidu.com"], .gt-player-root img[src*="mms0.baidu.com"] { 
                         opacity: 0 !important; pointer-events: none !important; position: absolute !important; z-index: -2147483648 !important; 
                     }

@@ -2,18 +2,47 @@
         if (!video || !document.body) return;
         video.dataset.gtIsNaked = 'false';
         video.gtRoot = document.body;
+        applyResidentTouchStyles(video, null);
         // touch-action/overscroll 不再常驻（B11），onStart 手势开始时才加、结束且无缩放时移除还原
         if (!video.gtUI) video.gtUI = buildUI(document.body, video);
         initVideoCore(video);
     };
     const scanAndInitCore = () => {
-        if (document.hidden) return; // 页面不可见时不扫描，回到前台由 visibilitychange/boot 补上
-        refreshNativeVideoEl();
-        const vids = Array.from(document.getElementsByTagName('video'));
-        if (nativeVideoEl || vids.length) activateGestureLayer();
-        if (nativeVideoEl) setupNativeVideo(nativeVideoEl);
-        // 只处理未初始化的视频，已初始化的不再重复走 initVideoCore
-        vids.filter(v => !v.dataset.gtCoreInit).forEach(initVideoCore);
+        // hj55：不再因 document.hidden 跳过扫描——后台预渲染/切回前台时序下曾漏初始化；
+        // 扫描本身廉价，异常隔离不中断看门狗
+        try {
+            refreshNativeVideoEl();
+            const vids = Array.from(document.getElementsByTagName('video'));
+            activateGestureLayer();
+            if (nativeVideoEl) setupNativeVideo(nativeVideoEl);
+            vids.filter(v => !v.dataset.gtCoreInit).forEach(v => { try { initVideoCore(v); } catch (e) { gtWarn('initVideoCore scan', e); } });
+        } catch (e) { gtWarn('scanAndInitCore', e); }
+    };
+    // 自愈看门狗（hj55）：安全网周期检查已注册视频，UI/悬浮栏被站点移除、状态丢失时重建，
+    // destroy 后仍在页面的视频重新初始化；每视频独立 try，单个异常不连累其余
+    const gtWatchdog = () => {
+        try { cleanupDisconnectedVideos(); } catch (e) { gtWarn('watchdog cleanup', e); }
+        scanAndInitCore();
+        gtVideoRegistry.forEach(v => {
+            try {
+                if (!v.isConnected) return;
+                if (!v.gtState) v.gtState = createVideoState();
+                if (!v.gtState.abLoop) v.gtState.abLoop = { state: 0, a: -1, b: -1 };
+                if (!v.gtFloatBar || !v.gtFloatBar.isConnected) {
+                    const fBar = document.createElement('div'); fBar.className = 'gt-float-bar';
+                    (document.body || document.documentElement).appendChild(fBar); v.gtFloatBar = fBar;
+                }
+                if (v.dataset.gtIsPreview === 'true') return;
+                if (!v.gtUI || !v.gtUI.isConnected) {
+                    if (v.gtUI) v.gtUI = null;
+                    if (nativeVideoEl === v) setupNativeVideo(v);
+                    else if (v.gtRoot && v.gtRoot.isConnected) checkAndBuildUI(v.gtRoot, v);
+                    else { delete v.dataset.gtSetupDone; setupPlayer(v); }
+                }
+                if (!v.dataset.gtCoreInit) initVideoCore(v);
+                applyResidentTouchStyles(v, v.gtRoot);
+            } catch (e) { gtWarn('watchdog heal', e); }
+        });
     };
 
     // MutationObserver 只在 DOM 增删含 video 时 debounce 250ms 后扫描/回收；
@@ -74,7 +103,7 @@
     let _scanSafetyTimer = null;
     const startScanSafetyNet = () => {
         if (_scanSafetyTimer) return;
-        _scanSafetyTimer = setInterval(() => { cleanupDisconnectedVideos(); scanAndInitCore(); }, observerOk ? 5000 : 1500);
+        _scanSafetyTimer = setInterval(gtWatchdog, observerOk ? 5000 : 1500);
     };
     let _guideStarted = false;
     const startGuideLayer = () => {
@@ -114,6 +143,7 @@
         if (!root || root === document.body || root === document.documentElement) return false;
 
         ensureViewportLock(); // 已确认是真实播放器（非预览），按需锁定 viewport，幂等只执行一次
+        applyResidentTouchStyles(video, root); // hj55：touch-action 常驻，滑动不被浏览器滚动接管
         // 视频样式副作用收敛（B11）：touch-action/overscroll/transition/will-change 不在此常驻，
         // 由 onStart 在手势开始时加、onEnd 无缩放时移除；缩放状态下保留（transform 持久需要）
 

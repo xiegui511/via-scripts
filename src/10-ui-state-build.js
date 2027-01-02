@@ -286,9 +286,12 @@
         layoutColumns(root, video, btns);
     };
 
-    // 只管显隐与隐藏计时（A6）：图标/布局刷新由调用方按需先行 renderIcons/layoutColumns/updateUIState
+    // hj55 回退 A6 拆分调用约定：wakeUpUI 恢复先做完整 updateUIState 再显隐计时。
+    // 拆分后多处调用点只 wakeUpUI 不刷新，图标/布局停留在旧状态（按钮消失/错位）；
+    // 图标已有 diff、布局开销可接受，可靠性优先。
     const wakeUpUI = (root, video) => {
         if (!video || !video.gtUI) return;
+        try { updateUIState(root, video); } catch (e) { gtWarn('wakeUpUI refresh', e); }
         const uiLayer = video.gtUI;
 
         uiLayer.classList.add('gt-ui-visible');
