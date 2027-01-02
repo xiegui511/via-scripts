@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj36
+// @version      72.12-hj37
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -227,7 +227,8 @@
     let activeSeekSide = null, seekAccumulator = 0, seekSessionTimer = null, wasPlayingBeforeSequence = false, singleTapTimer = null;
     let initPinchDist = 0, initScale = 1.0, initPanX = 0, initPanY = 0, initSpeed = 1.0, initCenterX = 0, initCenterY = 0, originDx = 0, originDy = 0;
     let blockGestureUntil = 0; let enforceStateUntil = 0; let enforceTarget = null; let isSimulatingFS = false;
-    let tapGuardUntil = 0, tapGuardRoot = null; let fsViaSiteBtn = null; let activeSimFs = null; let orientationLockedByUs = false;
+    let tapGuardUntil = 0, tapGuardRoot = null; let fsViaSiteBtn = null;
+    let lastPtrDownAt = 0, lastPtrDownX = 0, lastPtrDownY = 0; let activeSimFs = null; let orientationLockedByUs = false;
     let savedScrollPos = null; let pseudoFs = null;
     let virtualTime = null; let lastThrottledTime = 0;
     let isRateLocked = false, rateLockedVal = 1.0;
@@ -2664,7 +2665,10 @@
         activeSeekSide = dir; const stepVal = seekMode === 'sec' ? seekSec : (1 / fpsMode); seekAccumulator += stepVal;
         
         if (video) {
-            video.currentTime = dir === 'left' ? Math.max(0, video.currentTime - stepVal) : Math.min(video.duration || 0, video.currentTime + stepVal);
+            const dur = video.duration;
+            const maxT = (isFinite(dur) && dur > 0) ? dur : Infinity;
+            const cur = isFinite(video.currentTime) ? video.currentTime : 0;
+            video.currentTime = dir === 'left' ? Math.max(0, cur - stepVal) : Math.min(maxT, cur + stepVal);
         }
         
         let t = uiLayer.querySelector('.gt-seek-msg');
@@ -2968,7 +2972,9 @@
         const canUpdateVisual = (now - lastThrottledTime > 32);
 
         if (action === 'seek') { 
-            virtualTime = Math.max(0, Math.min(targetV.duration||0, initTime + dx * CFG.senseX)); 
+            const _dur = targetV.duration;
+            const _maxT = (isFinite(_dur) && _dur > 0) ? _dur : Infinity;
+            virtualTime = Math.max(0, Math.min(_maxT, initTime + dx * CFG.senseX)); 
             if (canUpdateVisual) {
                 const formatTime = (t) => { let h = Math.floor(t / 3600).toString().padStart(2, '0'); let m = Math.floor((t % 3600) / 60).toString().padStart(2, '0'); let s = Math.floor(t % 60).toString().padStart(2, '0'); return h !== '00' ? `${h}:${m}:${s}` : `${m}:${s}`; };
                 showMsg(`${formatTime(virtualTime)}`, targetV); 
@@ -3162,6 +3168,20 @@
                 return;
             }
 
+            if (evt === 'pointerdown' && !isEx) {
+                const nowP = Date.now();
+                const px = e.clientX || 0, py = e.clientY || 0;
+                const isSecondTap = (nowP - lastPtrDownAt < 350) && (Math.abs(px - lastPtrDownX) < 80) && (Math.abs(py - lastPtrDownY) < 80);
+                lastPtrDownAt = nowP; lastPtrDownX = px; lastPtrDownY = py;
+                if (isSecondTap) {
+                    const hv = nativeVideoEl || (identify(e) && identify(e).video);
+                    if (hv && !isControlsZone(e)) { e.stopPropagation(); e.stopImmediatePropagation(); return; }
+                }
+            }
+            if ((evt === 'pointerup' || evt === 'pointercancel') && !isEx && Date.now() < blockGestureUntil) {
+                e.stopPropagation(); e.stopImmediatePropagation();
+                return;
+            }
             if (Date.now() < blockGestureUntil) {
                 if (!isEx) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
             } else if (evt === 'click') {
