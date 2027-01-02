@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj50
+// @version      72.12-hj51
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -258,9 +258,13 @@
         return key;
     };
 
-    const saveProgress = (v) => {
+    const saveProgress = (v, force = false) => {
         if (!v || !Number.isFinite(v.duration) || v.duration <= 5 || v.currentTime < 2) return; // 直播 duration=Infinity/NaN 不存续播进度
-        if (v.dataset.gtIsPreview === 'true') return; 
+        if (v.dataset.gtIsPreview === 'true') return;
+        // 播放中落盘节流到 15 秒（整表读写不便宜）；pause/ended/页面隐藏时 force 落盘保证准确
+        const nowMs = Date.now();
+        if (!force && v._gtLastSaveAt && nowMs - v._gtLastSaveAt < 15000) return;
+        v._gtLastSaveAt = nowMs;
         const key = getVideoKey(v, true);
         let history = GM_getValue('gt_video_history', {});
         history[key] = { t: Math.floor(v.currentTime), ts: Date.now() };
@@ -268,6 +272,11 @@
         if (keys.length > 1000) { keys.sort((a, b) => history[b].ts - history[a].ts); let newHistory = {}; for (let i = 0; i < 1000; i++) newHistory[keys[i]] = history[keys[i]]; history = newHistory; }
         GM_setValue('gt_video_history', history);
     };
+
+    // 切后台/锁屏时把所有视频进度强制落盘，避免 15 秒节流窗口内丢进度
+    document.addEventListener('visibilitychange', () => {
+        if (document.hidden) document.querySelectorAll('video').forEach(v => saveProgress(v, true));
+    });
 
 
     const broadcastMsg = (msg) => { try { window.top.postMessage(msg, '*'); } catch(e){} try { document.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage(msg, '*'); } catch(e){} }); } catch(e){} };
@@ -282,12 +291,21 @@
         } catch(e) { return _cachedTopHost = window.location.host; }
     };
 
-    const getSiteMargin = () => { const margins = GM_getValue('gt_ui_margins', {}); return margins[getTopHost()] || 0; };
-    const setSiteMargin = (val) => { const margins = GM_getValue('gt_ui_margins', {}); const host = getTopHost(); if (val === 0) delete margins[host]; else margins[host] = val; GM_setValue('gt_ui_margins', margins); };
-    const getSiteXMode = () => { const modes = GM_getValue('gt_x_mode_sites', {}); const val = modes[getTopHost()]; if (val === true) return 1; if (val === false || val === undefined) return 0; return parseInt(val) || 0; };
-    const setSiteXMode = (val) => { const modes = GM_getValue('gt_x_mode_sites', {}); const host = getTopHost(); if (val === 0) delete modes[host]; else modes[host] = val; GM_setValue('gt_x_mode_sites', modes); };
-    const getSiteAmbient = () => { const modes = GM_getValue('gt_ambient_sites', {}); return !!modes[getTopHost()]; };
-    const setSiteAmbient = (val) => { const modes = GM_getValue('gt_ambient_sites', {}); const host = getTopHost(); if (val) modes[host] = true; else delete modes[host]; GM_setValue('gt_ambient_sites', modes); };
+    // 高频配置内存缓存（1 秒 TTL）：timeupdate/touchmove/氛围灯 draw/1 秒定时器不再每次读 GM 存储；
+    // 跨 frame/跨标签改设置最长 1 秒生效，本 frame 保存/收到同步消息时主动失效立即生效。缓存对象只读，写入路径仍走新鲜 GM_getValue。
+    const _cfgCache = new Map();
+    const gmCached = (key, def) => {
+        const now = Date.now(); const hit = _cfgCache.get(key);
+        if (hit && now - hit.at < 1000) return hit.val;
+        const val = GM_getValue(key, def); _cfgCache.set(key, { val, at: now }); return val;
+    };
+    const invalidateCfgCache = () => { _cfgCache.clear(); _gesCacheAt = 0; };
+    const getSiteMargin = () => { const margins = gmCached('gt_ui_margins', {}); return margins[getTopHost()] || 0; };
+    const setSiteMargin = (val) => { const margins = GM_getValue('gt_ui_margins', {}); const host = getTopHost(); if (val === 0) delete margins[host]; else margins[host] = val; GM_setValue('gt_ui_margins', margins); _cfgCache.delete('gt_ui_margins'); };
+    const getSiteXMode = () => { const modes = gmCached('gt_x_mode_sites', {}); const val = modes[getTopHost()]; if (val === true) return 1; if (val === false || val === undefined) return 0; return parseInt(val) || 0; };
+    const setSiteXMode = (val) => { const modes = GM_getValue('gt_x_mode_sites', {}); const host = getTopHost(); if (val === 0) delete modes[host]; else modes[host] = val; GM_setValue('gt_x_mode_sites', modes); _cfgCache.delete('gt_x_mode_sites'); };
+    const getSiteAmbient = () => { const modes = gmCached('gt_ambient_sites', {}); return !!modes[getTopHost()]; };
+    const setSiteAmbient = (val) => { const modes = GM_getValue('gt_ambient_sites', {}); const host = getTopHost(); if (val) modes[host] = true; else delete modes[host]; GM_setValue('gt_ambient_sites', modes); _cfgCache.delete('gt_ambient_sites'); };
     // touchmove 热路径会频繁调用，500ms 短 TTL 缓存避免每次都读 GM 存储；设置保存时主动失效（见 saveAndClose）
     let _gesCache = null, _gesCacheAt = 0;
     const getActiveGestures = () => {
@@ -301,7 +319,7 @@
     };
     
     // --- 悬浮窗控制钩子 ---
-    const getActiveFloatIcons = () => { const sMap = GM_getValue('gt_float_sites', {}); if (sMap[getTopHost()]) return sMap[getTopHost()]; return GM_getValue('gt_float_global', []); };
+    const getActiveFloatIcons = () => { const sMap = gmCached('gt_float_sites', {}); if (sMap[getTopHost()]) return sMap[getTopHost()]; return gmCached('gt_float_global', []); };
     const floatMap = { 'shot': 'gt-shot-btn', 'fit': 'gt-fit-btn', 'pip': 'gt-pip-btn', 'lock': 'gt-lock-btn', 'mode': 'gt-mode-btn', 'copy': 'gt-copy-btn' };
 
     const applyXModeCss = () => {
@@ -376,6 +394,8 @@
     window.addEventListener('message', (e) => {
         const d = e.data;
         if (!d || typeof d !== 'object' || typeof d.type !== 'string' || !d.type.startsWith('gt_')) return;
+        // 收到设置同步消息说明别处刚改了配置，失效内存缓存让本 frame 立即读到新值（不等 1 秒 TTL）
+        if (d.type === 'gt_col_update' || d.type === 'gt_ambient_update' || d.type === 'gt_xmode_update') invalidateCfgCache();
         if (d.type === 'gt_lock_orientation') { if (['any', 'natural', 'landscape', 'portrait', 'portrait-primary', 'portrait-secondary', 'landscape-primary', 'landscape-secondary'].includes(d.dir) && screen.orientation && screen.orientation.lock) screen.orientation.lock(d.dir).catch(()=>{}); }
         else if (d.type === 'gt_unlock_orientation') { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); }
         else if (d.type === 'gt_margin_update') { const val = Number(d.val); if (Number.isFinite(val)) document.documentElement.style.setProperty('--gt-margin-x', Math.max(0, Math.min(45, Math.round(val))) + 'px', 'important'); }
@@ -687,11 +707,35 @@
         setTimeout(() => { isSimulatingFS = false; }, 100);
     };
 
+    // 节点引用缓存：buildUI 时填充 video.gtRefs，热路径优先用缓存；引用断开/缺失时回退 querySelector 并刷新缓存
+    const getRef = (video, key, selector) => {
+        if (!video || !video.gtUI) return null;
+        const refs = video.gtRefs || (video.gtRefs = {});
+        let el = refs[key];
+        if (el && el.isConnected) return el;
+        el = video.gtUI.querySelector(selector);
+        if (el) refs[key] = el; else delete refs[key];
+        return el;
+    };
+    // 按钮可能被转移到悬浮栏：缓存命中且仍连接就直接用，查找时双向寻址
+    const getBtnRef = (video, cls) => {
+        if (!video) return null;
+        const refs = video.gtRefs || (video.gtRefs = {});
+        let el = refs[cls];
+        if (el && el.isConnected) return el;
+        el = (video.gtUI ? video.gtUI.querySelector('.' + cls) : null) || (video.gtFloatBar ? video.gtFloatBar.querySelector('.' + cls) : null);
+        if (el) refs[cls] = el; else delete refs[cls];
+        return el;
+    };
+    // innerHTML diff：内容没变就不重写，避免每次 updateUIState 销毁重建全部 SVG
+    const setHtmlIfChanged = (el, html) => { if (el && el._gtHtml !== html) { el._gtHtml = html; el.innerHTML = TT(html); } };
+
     const showMsg = (txt, video = null, duration = 800) => {
-        let uiLayer = (video && video.gtUI) ? video.gtUI : (targetV ? targetV.gtUI : null); let t;
+        const owner = (video && video.gtUI) ? video : (targetV && targetV.gtUI ? targetV : null);
+        let uiLayer = owner ? owner.gtUI : null; let t;
         if (uiLayer) {
-            t = uiLayer.querySelector('.gt-toast');
-            if (!t) { t = document.createElement('div'); t.className = 'gt-toast'; uiLayer.appendChild(t); } t.style.position = 'absolute';
+            t = getRef(owner, 'toast', '.gt-toast');
+            if (!t) { t = document.createElement('div'); t.className = 'gt-toast'; uiLayer.appendChild(t); owner.gtRefs.toast = t; } t.style.position = 'absolute';
         } else {
             t = document.getElementById('gt-toast-global');
             if (!t) { t = document.createElement('div'); t.id = 'gt-toast-global'; t.className = 'gt-toast'; document.body.appendChild(t); }
@@ -706,25 +750,30 @@
     };
 
     const updateRateHud = (video, rate, progress = 0, locked = false) => {
-        const uiLayer = (video && video.gtUI) ? video.gtUI : (targetV ? targetV.gtUI : null);
+        const owner = (video && video.gtUI) ? video : (targetV && targetV.gtUI ? targetV : null);
+        const uiLayer = owner ? owner.gtUI : null;
         if (!uiLayer) return;
-        let hud = uiLayer.querySelector('.gt-rate-hud');
+        let hud = getRef(owner, 'rateHud', '.gt-rate-hud');
         if (!hud) {
             hud = document.createElement('div');
             hud.className = 'gt-rate-hud';
             hud.innerHTML = TT(`<span class="gt-rh-val"></span><span class="gt-rh-sep"></span><span class="gt-rh-hint"><span class="gt-rh-up">↑</span><span class="gt-rh-ico"></span><span class="gt-rh-txt"></span></span>`);
             uiLayer.appendChild(hud);
+            owner.gtRefs.rateHud = hud;
+            owner.gtRefs.rhVal = hud.querySelector('.gt-rh-val'); owner.gtRefs.rhIco = hud.querySelector('.gt-rh-ico'); owner.gtRefs.rhTxt = hud.querySelector('.gt-rh-txt');
         }
-        hud.querySelector('.gt-rh-val').innerText = `${rate.toFixed(1)}x`;
+        const rhVal = (owner.gtRefs.rhVal && owner.gtRefs.rhVal.isConnected) ? owner.gtRefs.rhVal : (owner.gtRefs.rhVal = hud.querySelector('.gt-rh-val'));
+        rhVal.innerText = `${rate.toFixed(1)}x`;
         const wasLocked = hud.dataset.locked === '1';
         if (wasLocked !== locked || !hud.dataset.init) {
             hud.dataset.init = '1';
             hud.dataset.locked = locked ? '1' : '0';
             hud.classList.toggle('is-locked', locked);
-            const ico = hud.querySelector('.gt-rh-ico');
-            ico.innerHTML = TT(locked ? SVG_LOCK : SVG_UNLOCK);
+            const ico = (owner.gtRefs.rhIco && owner.gtRefs.rhIco.isConnected) ? owner.gtRefs.rhIco : (owner.gtRefs.rhIco = hud.querySelector('.gt-rh-ico'));
+            setHtmlIfChanged(ico, locked ? SVG_LOCK : SVG_UNLOCK);
             ico.classList.remove('gt-pop-anim'); void ico.offsetWidth; ico.classList.add('gt-pop-anim');
-            hud.querySelector('.gt-rh-txt').innerText = locked ? i18n.rateReleaseLock : i18n.rateSwipeLock;
+            const rhTxt = (owner.gtRefs.rhTxt && owner.gtRefs.rhTxt.isConnected) ? owner.gtRefs.rhTxt : (owner.gtRefs.rhTxt = hud.querySelector('.gt-rh-txt'));
+            rhTxt.innerText = locked ? i18n.rateReleaseLock : i18n.rateSwipeLock;
         }
         // 阻尼跟随位移：随上滑进度轻柔上提，锁定后定格在 -8px
         const lift = locked ? -8 : -(progress * 6);
@@ -733,9 +782,9 @@
     };
 
     const hideRateHud = (video) => {
-        const uiLayer = (video && video.gtUI) ? video.gtUI : (targetV ? targetV.gtUI : null);
-        if (!uiLayer) return;
-        const hud = uiLayer.querySelector('.gt-rate-hud');
+        const owner = (video && video.gtUI) ? video : (targetV && targetV.gtUI ? targetV : null);
+        if (!owner) return;
+        const hud = getRef(owner, 'rateHud', '.gt-rate-hud');
         if (hud) {
             hud.classList.remove('show', 'is-locked');
             hud.dataset.locked = '0';
@@ -745,7 +794,7 @@
 
     const applyTogglePos = (btn, side, cw, ch) => {
         const host = getTopHost();
-        const posMap = GM_getValue('gt_btn_pos_sites', {});
+        const posMap = gmCached('gt_btn_pos_sites', {});
         const sPos = posMap[host] && posMap[host][side];
         
         let pXorR = side === 'l' ? 0.01 : 0.01; 
@@ -797,30 +846,30 @@
 
     const updateToggleText = (v) => {
         if (!v || !v.gtUI) return;
-        const colL = GM_getValue('gt_col_l', 0);
-        const colR = GM_getValue('gt_col_r', 0);
+        const colL = gmCached('gt_col_l', 0);
+        const colR = gmCached('gt_col_r', 0);
         
         const setHtml = (btn, style, side) => {
             if (!btn) return;
             btn.className = `gt-btn-base gt-toggle-btn gt-toggle-${side}`; 
             if (style >= 3) btn.classList.add('gt-info-mode'); else btn.classList.add('gt-classic-mode');
             
-            if (style === 1) btn.innerHTML = TT(`<span>...</span>`);
-            else if (style === 2) btn.innerHTML = TT(side === 'l' ? `<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke-width="2" stroke="currentColor"></path></svg>` : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>`);
-            else if (style === 3) btn.innerHTML = TT(`<span>${v.playbackRate.toFixed(1)}x</span>`);
-            else if (style === 4) btn.innerHTML = TT(`<span>-${formatTime(Math.max(0, v.duration - v.currentTime))}</span>`);
-            else if (style === 5) btn.innerHTML = TT(`<span>${formatTime(v.currentTime)} / ${formatTime(v.duration)}</span>`);
-            else if (style === 6) { const d = new Date(); btn.innerHTML = TT(`<span>${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}</span>`); }
+            if (style === 1) setHtmlIfChanged(btn, `<span>...</span>`);
+            else if (style === 2) setHtmlIfChanged(btn, side === 'l' ? `<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke-width="2" stroke="currentColor"></path></svg>` : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>`);
+            else if (style === 3) setHtmlIfChanged(btn, `<span>${v.playbackRate.toFixed(1)}x</span>`);
+            else if (style === 4) setHtmlIfChanged(btn, `<span>-${formatTime(Math.max(0, v.duration - v.currentTime))}</span>`);
+            else if (style === 5) setHtmlIfChanged(btn, `<span>${formatTime(v.currentTime)} / ${formatTime(v.duration)}</span>`);
+            else if (style === 6) { const d = new Date(); setHtmlIfChanged(btn, `<span>${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}</span>`); }
         };
-        if (colL > 0) setHtml(v.gtUI.querySelector('.gt-toggle-l'), colL, 'l');
-        if (colR > 0) setHtml(v.gtUI.querySelector('.gt-toggle-r'), colR, 'r');
+        if (colL > 0) setHtml(getRef(v, 'tglL', '.gt-toggle-l'), colL, 'l');
+        if (colR > 0) setHtml(getRef(v, 'tglR', '.gt-toggle-r'), colR, 'r');
     };
 
     setInterval(() => {
         if (document.hidden) return; // 页面不可见时不空转
         document.querySelectorAll('video').forEach(v => {
             if (v.gtUI && v.gtRoot) {
-                const l = GM_getValue('gt_col_l', 0), r = GM_getValue('gt_col_r', 0);
+                const l = gmCached('gt_col_l', 0), r = gmCached('gt_col_r', 0);
                 if (l >= 4 || r >= 4) updateToggleText(v);
             }
         });
@@ -862,6 +911,7 @@
                 let pVal = side === 'l' ? (finalX / uiRect.width) : ((uiRect.width - finalX - bRect.width) / uiRect.width);
                 posMap[getTopHost()][side] = [pVal, finalY / uiRect.height];
                 GM_setValue('gt_btn_pos_sites', posMap);
+                _cfgCache.delete('gt_btn_pos_sites'); // 拖动保存后失效缓存，下面 applyTogglePos 立即读到新位置
                 
                 btn.style.transform = 'none'; 
                 applyTogglePos(btn, side, uiRect.width, uiRect.height);
@@ -1311,6 +1361,7 @@
             broadcastMsg({ type: 'gt_pb_update', win: originalState.pbWin, fs: originalState.pbFs, color: originalState.pbColor, opacity: originalState.pbOpacity });
             GM_setValue('gt_col_l', originalState.colL);
             GM_setValue('gt_col_r', originalState.colR);
+            invalidateCfgCache(); // 回滚已落盘，本 frame 立即生效
             broadcastMsg({ type: 'gt_col_update' });
             
             broadcastMsg({ type: 'gt_force_show_ui', show: false });
@@ -1371,7 +1422,7 @@
 
             applyBufferSetting();
             isAmbientEnabled = draftState.ambient;
-            _gesCacheAt = 0; // 手势设置已落盘，失效 getActiveGestures 的短 TTL 缓存，立即生效
+            invalidateCfgCache(); // 设置已落盘，失效全部配置缓存（含手势），本 frame 立即生效
             applyXModeCss();
             // margin 已在上面 setSiteMargin 落盘，广播只通知各 frame 刷新 CSS 变量，不再让消息处理写存储
             broadcastMsg({ type: 'gt_margin_update', val: draftState.margin, save: false });
@@ -1733,33 +1784,33 @@
         if(!video || !video.gtUI) return;
         let uiLayer = video.gtUI;
 
-        // 【修复2a】：扩充按钮查找范围，跨视频层和悬浮层双向寻址
-        const getBtn = (cls) => uiLayer.querySelector(cls) || (video.gtFloatBar ? video.gtFloatBar.querySelector(cls) : null);
+        // 【修复2a】：扩充按钮查找范围，跨视频层和悬浮层双向寻址（走 gtRefs 缓存，断开才回退查找）
+        const getBtn = (cls) => getBtnRef(video, cls.slice(1));
         const btnLock = getBtn('.gt-lock-btn'), btnMode = getBtn('.gt-mode-btn'), btnRot = getBtn('.gt-rotate-btn'), btnRst = getBtn('.gt-reset-speed-btn'), btnZoomRst = getBtn('.gt-reset-zoom-btn'), btnSeekMode = getBtn('.gt-seek-mode-btn'), btnSeekVal = getBtn('.gt-seek-val-btn'), btnFit = getBtn('.gt-fit-btn'), btnShot = getBtn('.gt-shot-btn'), btnCopy = getBtn('.gt-copy-btn'), btnPip = getBtn('.gt-pip-btn');
-        const shield = uiLayer.querySelector('.gt-lock-shield');
-        const btnAb = uiLayer.querySelector('.gt-ab-btn');
-        const btnAbc = uiLayer.querySelector('.gt-abc-btn');
-        const btnXMode = uiLayer.querySelector('.gt-xmode-btn'); 
+        const shield = getRef(video, 'shield', '.gt-lock-shield');
+        const btnAb = getBtn('.gt-ab-btn');
+        const btnAbc = getBtn('.gt-abc-btn');
+        const btnXMode = getBtn('.gt-xmode-btn');
         const isFS = !!getFS() || root.classList.contains('gt-fullscreen-active');
         
         const vState = video.gtState;
 
-        if(btnLock) btnLock.innerHTML = TT(vState.isScreenLocked ? SVG_LOCK : SVG_UNLOCK);
-        if(btnMode) btnMode.innerHTML = TT(vState.pinchMode === 'speed' ? SVG_SPEED : SVG_ZOOM);
-        if(btnSeekMode) btnSeekMode.innerHTML = TT(seekMode === 'sec' ? SVG_SEC : SVG_FRAME);
-        if(btnSeekVal) btnSeekVal.innerHTML = TT(`<span>${seekMode === 'sec' ? seekSec + 's' : fpsMode + i18n.frameUnit}</span>`);
-        if(btnFit) btnFit.innerHTML = TT(SVG_FIT);
-        if(btnShot) btnShot.innerHTML = TT(SVG_SHOT);
-        if(btnCopy) btnCopy.innerHTML = TT(SVG_COPY);
-        if(btnPip) btnPip.innerHTML = TT(SVG_PIP);
+        if(btnLock) setHtmlIfChanged(btnLock, vState.isScreenLocked ? SVG_LOCK : SVG_UNLOCK);
+        if(btnMode) setHtmlIfChanged(btnMode, vState.pinchMode === 'speed' ? SVG_SPEED : SVG_ZOOM);
+        if(btnSeekMode) setHtmlIfChanged(btnSeekMode, seekMode === 'sec' ? SVG_SEC : SVG_FRAME);
+        if(btnSeekVal) setHtmlIfChanged(btnSeekVal, `<span>${seekMode === 'sec' ? seekSec + 's' : fpsMode + i18n.frameUnit}</span>`);
+        if(btnFit) setHtmlIfChanged(btnFit, SVG_FIT);
+        if(btnShot) setHtmlIfChanged(btnShot, SVG_SHOT);
+        if(btnCopy) setHtmlIfChanged(btnCopy, SVG_COPY);
+        if(btnPip) setHtmlIfChanged(btnPip, SVG_PIP);
         
         if (btnAb && vState && vState.abLoop) {
             if (vState.abLoop.state === 0) {
-                btnAb.innerHTML = TT(`<span>A·B</span>`);
+                setHtmlIfChanged(btnAb, `<span>A·B</span>`);
             } else if (vState.abLoop.state === 1) {
-                btnAb.innerHTML = TT(`<span style="color:var(--gt-pb-color, #FF6699);">A·</span>`);
+                setHtmlIfChanged(btnAb, `<span style="color:var(--gt-pb-color, #FF6699);">A·</span>`);
             } else {
-                btnAb.innerHTML = TT(`<span style="color:var(--gt-pb-color, #FF6699);">A↔B</span>`);
+                setHtmlIfChanged(btnAb, `<span style="color:var(--gt-pb-color, #FF6699);">A↔B</span>`);
             }
         }
         
@@ -1769,9 +1820,9 @@
                 const mainColor = 'var(--gt-pb-color, #FF6699)';
                 const compColor = 'var(--gt-ab-color, #00FFCC)';
                 if (vState.abLoop.state === 2) {
-                    btnAbc.innerHTML = TT(`<span style="color:${mainColor}; font-weight:900; text-shadow: 0 0 2px rgba(0,0,0,0.5);">‖ C</span>`);
+                    setHtmlIfChanged(btnAbc, `<span style="color:${mainColor}; font-weight:900; text-shadow: 0 0 2px rgba(0,0,0,0.5);">‖ C</span>`);
                 } else {
-                    btnAbc.innerHTML = TT(`<span style="color:${compColor}; font-weight:900; text-shadow: 0 0 2px rgba(0,0,0,0.5);">▶ C</span>`);
+                    setHtmlIfChanged(btnAbc, `<span style="color:${compColor}; font-weight:900; text-shadow: 0 0 2px rgba(0,0,0,0.5);">▶ C</span>`);
                 }
             } else {
                 btnAbc.classList.add('hidden-by-state');
@@ -1782,7 +1833,7 @@
             const xMode = getSiteXMode();
             const isFsXModeOn = (xMode === 2 || xMode === 3);
             btnXMode.style.color = isFsXModeOn ? 'var(--gt-pb-color, #FF6699)' : '#ffffff';
-            btnXMode.innerHTML = TT(SVG_XMODE);
+            setHtmlIfChanged(btnXMode, SVG_XMODE);
         }
         
         if (vState && vState.isScreenLocked) {
@@ -1801,7 +1852,7 @@
         // 【动画闪烁修复】：精准判定是否需要转移节点，避免反复插拔 DOM 导致动画重置
         Object.keys(floatMap).forEach(key => {
             const cls = floatMap[key];
-            const btn = uiLayer.querySelector('.'+cls) || (video.gtFloatBar ? video.gtFloatBar.querySelector('.'+cls) : null);
+            const btn = getBtnRef(video, cls);
             if (!btn) return;
             
             const shouldFloat = (!isFS && activeFloats.includes(key));
@@ -1833,25 +1884,27 @@
             updateFloatBarPos(video);
         }
 
-        const colL = GM_getValue('gt_col_l', 0);
-        const colR = GM_getValue('gt_col_r', 0);
-        const tglL = uiLayer.querySelector('.gt-toggle-l');
-        const tglR = uiLayer.querySelector('.gt-toggle-r');
+        const colL = gmCached('gt_col_l', 0);
+        const colR = gmCached('gt_col_r', 0);
+        const tglL = getRef(video, 'tglL', '.gt-toggle-l');
+        const tglR = getRef(video, 'tglR', '.gt-toggle-r');
         if (vState.expL === undefined) vState.expL = false;
         if (vState.expR === undefined) vState.expR = false;
 
         const applyColLayout = (side, tgl, colType, expState, btnList) => {
             if (!tgl) return;
             const isFloated = (clsName) => (!isFS && activeFloats.some(key => floatMap[key] === clsName));
+            // 按钮引用只查一轮（gtRefs），下面各分支复用，不再每轮 querySelector
+            const btnEls = {}; btnList.forEach(cls => { btnEls[cls] = getBtnRef(video, cls); });
 
             if (colType === 0) {
                 tgl.style.display = 'none';
-                btnList.forEach(cls => { 
+                btnList.forEach(cls => {
                     if (isFloated(cls)) return;
-                    const b = uiLayer.querySelector('.'+cls); 
-                    if (b) { b.classList.remove('gt-col-hidden'); b.style.removeProperty('top'); b.style.removeProperty('left'); b.style.removeProperty('right'); b.style.removeProperty('margin'); b.style.removeProperty('transform'); } 
+                    const b = btnEls[cls];
+                    if (b) { b.classList.remove('gt-col-hidden'); b.style.removeProperty('top'); b.style.removeProperty('left'); b.style.removeProperty('right'); b.style.removeProperty('margin'); b.style.removeProperty('transform'); }
                 });
-                if (side === 'l') { ['gt-ab-btn', 'gt-abc-btn'].forEach(cls => { const b = uiLayer.querySelector('.'+cls); if (b) { b.classList.remove('gt-col-hidden'); b.style.removeProperty('top'); b.style.removeProperty('left'); b.style.removeProperty('right'); b.style.removeProperty('margin'); } }); }
+                if (side === 'l') { [btnAb, btnAbc].forEach(b => { if (b) { b.classList.remove('gt-col-hidden'); b.style.removeProperty('top'); b.style.removeProperty('left'); b.style.removeProperty('right'); b.style.removeProperty('margin'); } }); }
                 return;
             }
             
@@ -1863,7 +1916,7 @@
             const ch = uiRect.height || window.innerHeight;
             
             const host = getTopHost(); 
-            const posMap = GM_getValue('gt_btn_pos_sites', {}); 
+            const posMap = gmCached('gt_btn_pos_sites', {}); 
             const sPos = posMap[host] && posMap[host][side];
             
             let pXorR = side === 'l' ? 0.01 : 0.01; 
@@ -1916,10 +1969,10 @@
                 let top = currentY + bHeight + margin;
                 
                 let visCount = 0;
-                btnList.forEach(cls => { 
+                btnList.forEach(cls => {
                     if (isFloated(cls)) return;
-                    const b = uiLayer.querySelector('.'+cls); 
-                    if(b && !b.classList.contains('hidden-by-state')) visCount++; 
+                    const b = btnEls[cls];
+                    if(b && !b.classList.contains('hidden-by-state')) visCount++;
                 });
                 const listH = visCount * (bHeight + 5);
                 
@@ -1931,7 +1984,7 @@
                 let renderIndex = 0;
                 let firstVisibleTop = null; 
                 btnList.forEach((cls) => {
-                    const b = uiLayer.querySelector('.'+cls); 
+                    const b = btnEls[cls];
                     if (!b) return; 
                     if (isFloated(cls)) return; 
                     
@@ -1956,7 +2009,7 @@
                 });
 
                 if (side === 'l' && firstVisibleTop !== null) {
-                    const abBtn = uiLayer.querySelector('.gt-ab-btn'), abcBtn = uiLayer.querySelector('.gt-abc-btn');
+                    const abBtn = btnAb, abcBtn = btnAbc;
                     const offset1 = isFS ? 48*FS : 36*S;
                     const offset2 = isFS ? 102*FS : 76*S;
                     if (abBtn) { abBtn.classList.remove('gt-col-hidden'); abBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abBtn.style.setProperty('left', `${currentX + offset1}px`, 'important'); abBtn.style.setProperty('right', `auto`, 'important'); abBtn.style.setProperty('transform', 'none', 'important'); }
@@ -1964,12 +2017,12 @@
                 }
 
             } else {
-                btnList.forEach(cls => { 
+                btnList.forEach(cls => {
                     if (isFloated(cls)) return;
-                    const b = uiLayer.querySelector('.'+cls); 
-                    if (b) { b.classList.add('gt-col-hidden'); b.style.removeProperty('transform'); } 
+                    const b = btnEls[cls];
+                    if (b) { b.classList.add('gt-col-hidden'); b.style.removeProperty('transform'); }
                 });
-                if (side === 'l') { ['gt-ab-btn', 'gt-abc-btn'].forEach(cls => { const b = uiLayer.querySelector('.'+cls); if (b) b.classList.add('gt-col-hidden'); }); }
+                if (side === 'l') { [btnAb, btnAbc].forEach(b => { if (b) b.classList.add('gt-col-hidden'); }); }
             }
         };
 
@@ -2205,6 +2258,10 @@
             if (style.position === 'static' && nativeVideoEl !== video) root.style.position = 'relative';
             root.appendChild(uiLayer);
         }
+        // 节点引用缓存随 UI 构建刷新（重建时整体覆盖，toast/HUD 等懒创建节点由各自逻辑补入）
+        video.gtRefs = {};
+        [['fill', '.gt-mini-progress .gt-fill'], ['buffer', '.gt-mini-progress .gt-buffer'], ['markerA', '.gt-mini-progress .gt-ab-marker-a'], ['markerB', '.gt-mini-progress .gt-ab-marker-b'], ['seekMarker', '.gt-seek-marker'], ['shield', '.gt-lock-shield'], ['tglL', '.gt-toggle-l'], ['tglR', '.gt-toggle-r']].forEach(([k, sel]) => { const el = uiLayer.querySelector(sel); if (el) video.gtRefs[k] = el; });
+        ['gt-lock-btn', 'gt-mode-btn', 'gt-rotate-btn', 'gt-reset-speed-btn', 'gt-reset-zoom-btn', 'gt-seek-mode-btn', 'gt-seek-val-btn', 'gt-fit-btn', 'gt-shot-btn', 'gt-copy-btn', 'gt-pip-btn', 'gt-ab-btn', 'gt-abc-btn', 'gt-xmode-btn'].forEach(cls => { const el = uiLayer.querySelector('.' + cls); if (el) video.gtRefs[cls] = el; });
         return uiLayer;
     };
 
@@ -2485,7 +2542,7 @@
             }
 
             video.addEventListener('emptied', () => {
-                if (video.currentTime > 2) saveProgress(video);
+                if (video.currentTime > 2) saveProgress(video, true);
                 if (video.gtState) video.gtState.looseKey = null; 
             });
 
@@ -2503,7 +2560,7 @@
 
         const updateBufferVisual = () => {
             if (video.gtUI && video.duration > 0 && video.buffered && video.buffered.length > 0) {
-                const bufBar = video.gtUI.querySelector('.gt-mini-progress .gt-buffer');
+                const bufBar = getRef(video, 'buffer', '.gt-mini-progress .gt-buffer');
                 if (bufBar) {
                     let maxBuf = 0;
                     for (let i = 0; i < video.buffered.length; i++) {
@@ -2527,16 +2584,16 @@
                 }
             }
 
-            if (video.dataset.gtIsPreview !== 'true' && Math.abs(video.currentTime - lastSaveTime) > 5) {
+            if (video.dataset.gtIsPreview !== 'true' && Math.abs(video.currentTime - lastSaveTime) > 15) {
                 saveProgress(video);
                 lastSaveTime = video.currentTime;
             }
             if (video.gtUI && video.duration) {
-                const fill = video.gtUI.querySelector('.gt-mini-progress .gt-fill');
+                const fill = getRef(video, 'fill', '.gt-mini-progress .gt-fill');
                 if (fill) fill.style.width = `${(video.currentTime / video.duration) * 100}%`;
 
-                const markerA = video.gtUI.querySelector('.gt-mini-progress .gt-ab-marker-a');
-                const markerB = video.gtUI.querySelector('.gt-mini-progress .gt-ab-marker-b');
+                const markerA = getRef(video, 'markerA', '.gt-mini-progress .gt-ab-marker-a');
+                const markerB = getRef(video, 'markerB', '.gt-mini-progress .gt-ab-marker-b');
                 if (markerA && markerB && video.gtState && video.gtState.abLoop) {
                     const s = video.gtState.abLoop;
                     if (s.state === 1) {
@@ -2557,14 +2614,15 @@
 
             updateBufferVisual();
 
-            const cL = GM_getValue('gt_col_l', 0);
-            const cR = GM_getValue('gt_col_r', 0);
+            const cL = gmCached('gt_col_l', 0);
+            const cR = gmCached('gt_col_r', 0);
             if (cL >= 4 || cR >= 4) {
                 updateToggleText(video);
             }
         });
 
-        video.addEventListener('pause', () => { if (Date.now() < enforceStateUntil && enforceTarget === 'playing') video.play().catch(()=>{}); });
+        video.addEventListener('pause', () => { saveProgress(video, true); if (Date.now() < enforceStateUntil && enforceTarget === 'playing') video.play().catch(()=>{}); });
+        video.addEventListener('ended', () => { saveProgress(video, true); });
         video.addEventListener('play', () => { if (Date.now() < enforceStateUntil && enforceTarget === 'paused') video.pause(); });
     };
 
@@ -2840,7 +2898,7 @@
         isTouch = true; action = null; startX = e.touches[0].clientX; startY = e.touches[0].clientY;
         
         initVol = targetV.muted ? 0 : targetV.volume;
-        if (GM_getValue('gt_vol_boost', false) && targetV.gtGainNode && targetV.gtGainNode.gain.value > 1.0) {
+        if (gmCached('gt_vol_boost', false) && targetV.gtGainNode && targetV.gtGainNode.gain.value > 1.0) {
             initVol = targetV.gtGainNode.gain.value;
         }
         
@@ -2874,6 +2932,18 @@
         }
     };
 
+    // pinch/长按倍速视觉更新 rAF 合并：一帧最多执行一次，保留最新值；onEnd 时 flush 补写尾值
+    let _gestureRaf = 0, _gesturePending = null;
+    const scheduleGestureVisual = (fn) => {
+        _gesturePending = fn;
+        if (_gestureRaf) return;
+        _gestureRaf = requestAnimationFrame(() => { _gestureRaf = 0; const f = _gesturePending; _gesturePending = null; if (f) f(); });
+    };
+    const flushGestureVisual = () => {
+        if (_gestureRaf) cancelAnimationFrame(_gestureRaf);
+        _gestureRaf = 0; const f = _gesturePending; _gesturePending = null; if (f) f();
+    };
+
     const onMove = (e) => {
         if (!targetV || !targetV.gtState) return;
         const vState = targetV.gtState;
@@ -2898,14 +2968,16 @@
             if (vState.pinchMode === 'zoom') {
                 vState.scale = Math.max(1.0, Math.min(CFG.maxScale, initScale * (p.dist/initPinchDist)));
                 if (vState.scale > 1.0) { const ds = vState.scale/initScale; vState.panX = (p.cx-initCenterX)+initPanX*ds+originDx*(1-ds); vState.panY = (p.cy-initCenterY)+initPanY*ds+originDy*(1-ds); }
-                else { vState.panX = 0; vState.panY = 0; } applyTransform(targetV);
+                else { vState.panX = 0; vState.panY = 0; }
+                const _zv = targetV; scheduleGestureVisual(() => applyTransform(_zv));
             } else {
                 let s = initSpeed + ((p.dist-initPinchDist) * 0.005);
                 let finalSpeed = s;
                 if (finalSpeed > 0.95 && finalSpeed < 1.05) finalSpeed = 1.0;
                 finalSpeed = Math.max(0.1, Math.min(5.0, finalSpeed));
-                setRateThrottled(targetV, finalSpeed); 
-                showMsg(finalSpeed === 1.0 ? '1.0x' : `${finalSpeed.toFixed(2)}x`, targetV);
+                setRateThrottled(targetV, finalSpeed);
+                const _sv = targetV, _ss = finalSpeed;
+                scheduleGestureVisual(() => showMsg(_ss === 1.0 ? '1.0x' : `${_ss.toFixed(2)}x`, _sv));
             } return;
         }
 
@@ -2915,10 +2987,11 @@
 
         if (action === 'rate') {
             // 纵向未明显上滑且未锁定时，允许带 15px 死区的横向调速，避免上滑弧线导致倍速漂移
+            let _writeRate = false;
             if (!isRateLocked && dy < 25) {
                 const effDx = Math.abs(dx) > 15 ? (dx > 0 ? dx - 15 : dx + 15) : 0;
                 rateLockedVal = Math.max(0.1, Math.min(initRate + 5.0, initRate + (CFG.rateBase + effDx * CFG.senseRate) - 1.0));
-                targetV.playbackRate = rateLockedVal;
+                _writeRate = true;
             }
             // 上滑锁定滞回判定：>= 65px 锁定，< 45px 解除
             if (!isRateLocked && dy >= 65) {
@@ -2928,7 +3001,9 @@
                 isRateLocked = false;
             }
             const progress = Math.max(0, Math.min(1, (dy - 15) / 50));
-            updateRateHud(targetV, rateLockedVal, progress, isRateLocked);
+            // 倍速写入与 HUD 一帧最多一次（保留最新值）；锁定/恢复的最终值由 onEnd flush + 收尾逻辑保证
+            const _rv = targetV, _rVal = rateLockedVal, _rProg = progress, _rLocked = isRateLocked;
+            scheduleGestureVisual(() => { if (_writeRate) _rv.playbackRate = _rVal; updateRateHud(_rv, _rVal, _rProg, _rLocked); });
             return;
         }
 
@@ -2982,7 +3057,7 @@
                 showMsg(`${formatTime(virtualTime)}`, targetV); 
                 
                 if (targetV.gtUI && targetV.duration > 0) {
-                    const sm = targetV.gtUI.querySelector('.gt-seek-marker');
+                    const sm = getRef(targetV, 'seekMarker', '.gt-seek-marker');
                     if (sm) { sm.style.opacity = '1'; sm.style.left = `${(virtualTime / targetV.duration) * 100}%`; }
                 }
                 
@@ -2991,7 +3066,7 @@
         }
         else if (action === 'vol') { 
             if (canUpdateVisual) {
-                let boostActive = GM_getValue('gt_vol_boost', false);
+                let boostActive = gmCached('gt_vol_boost', false);
                 let sense = boostActive ? CFG.senseY * 0.5 : CFG.senseY; 
                 let totalVol = initVol + dy/innerHeight * 2 * sense;
                 
@@ -3071,6 +3146,7 @@
             isTouch = false; return;
         }
         if (!isTouch) return;
+        flushGestureVisual(); // 补写 pinch/倍速最后一帧，避免松手时尾值丢失（倍速锁定/恢复在下面收尾）
         if (e.touches.length > 0) { if (action === 'pinch') action = 'pinch_wait'; return; }
         
         if (pendingRate !== null && targetV) { targetV.playbackRate = pendingRate; pendingRate = null; }
@@ -3079,7 +3155,7 @@
             targetV.currentTime = virtualTime;
             virtualTime = null;
             if (targetV.gtUI) {
-                const sm = targetV.gtUI.querySelector('.gt-seek-marker');
+                const sm = getRef(targetV, 'seekMarker', '.gt-seek-marker');
                 if (sm) sm.style.opacity = '0';
             }
         }

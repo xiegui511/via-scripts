@@ -170,3 +170,13 @@ userscript 必须单文件分发，所以不要运行时拆分，而是**源码�
 7. `saveProgress` 跳过直播（duration 非有限值）（P0-13 部分）。
 8. 删除 7 处 `updateUIState(); wakeUpUI();` 重复连调（P0-6 部分）。
 9. pointer 拦截器同一事件 `identify(e)` 只算一次复用（P0-3 部分）。
+
+## 附：hj51 已实施的阶段 2 优化（热路径瘦身，2027-01-02）
+
+对应上文阶段 2，已随 v72.12-hj51 落地：
+
+1. **配置内存缓存**（`gmCached`，1 秒 TTL）：站点边距/XMode/氛围灯/悬浮图标、左右列配置、按钮位置、音量增强开关等高频读取改走内存，不再每次 `GM_getValue`（覆盖 timeupdate、touchmove 音量分支、氛围灯 draw、1 秒折叠文本定时器、`updateUIState`）。本 frame 保存/回滚/拖动保存/收到 `gt_col_update`·`gt_ambient_update`·`gt_xmode_update` 同步消息时主动失效，立即生效；跨 frame/跨标签最长 1 秒生效。写入路径仍读新鲜存储，存储格式不变（P0-5、P0-6、P0-7 部分）。
+2. **节点引用缓存**（`video.gtRefs`）：`buildUI` 构建时填充进度 fill/buffer/AB 标记/seek marker/锁屏盾/左右折叠按钮/全部功能按钮引用，重建时整体覆盖；toast、倍速 HUD（含子节点）懒创建时补入。`showMsg`、`updateRateHud`/`hideRateHud`、timeupdate、buffer 更新、横滑 seek marker、`updateUIState`、`updateToggleText` 优先用缓存，引用断开（`!isConnected`）或缺失时回退 `querySelector` 并刷新缓存；按钮查找保留视频层/悬浮层双向寻址（P0-5、P0-6、P0-7 部分）。
+3. **`updateUIState` 图标 diff**（`setHtmlIfChanged`）：按钮/AB/XMode/折叠按钮/HUD 图标的 `innerHTML` 只在内容变化时才写，不再每次调用销毁重建全部 SVG；`applyColLayout` 按钮引用只查一轮并在各分支复用（原三轮重复 `querySelector` 合并，AB 按钮复用已查引用）（P0-6 部分；函数未大拆，布局逻辑不变）。
+4. **pinch/长按倍速 rAF 合并**（`scheduleGestureVisual`/`flushGestureVisual`）：双指缩放的 `applyTransform`、双指调速的 Toast、长按倍速的 `playbackRate` 写入与 HUD 更新一帧最多执行一次、保留最新值；`onEnd` 先 flush 补写尾值再走倍速锁定/恢复收尾，不丢最终值。seek/vol/bri 已有 32ms 节流、倍速写入已有 150ms 节流，未动（P0-5 部分）。
+5. **`saveProgress` 落盘节流**：播放中由约 5 秒拉长到 15 秒（调用点与函数内双重门控）；`pause`、`ended`、`emptied`、页面隐藏（`visibilitychange`）时强制落盘，暂停后进度准确。历史整表读写逻辑未重构（P0-7 部分）。
