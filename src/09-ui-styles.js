@@ -1,5 +1,5 @@
     const GT_UI_CSS = `
-        .gt-ui-layer.gt-ui-layer { position: absolute !important; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none !important; z-index: 2147483647 !important; }
+        .gt-ui-layer.gt-ui-layer { position: absolute !important; top: 0; left: 0; width: 100%; height: 100%; max-width: 100% !important; max-height: 100% !important; overflow: hidden !important; box-sizing: border-box !important; pointer-events: none !important; z-index: 2147483647 !important; } /* hj58：几何由 syncUiLayerGeometry 同步到 video 矩形，overflow 兜底裁剪，图标不跑到播放器外 */
         .gt-ui-layer.gt-ui-layer .gt-mini-progress { position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: rgba(255,255,255,0.15); z-index: 2147483640; pointer-events: none; overflow: hidden; transition: height 0.2s, opacity 0.3s; box-shadow: 0 -1px 1px rgba(0,0,0,0.2); opacity: var(--gt-pb-opacity, 0.9) !important; display: var(--gt-pb-display-w, block) !important; }
         .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-ab-marker-a, .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-ab-marker-b { position: absolute; top: -1px; width: 3px; height: calc(100% + 2px); background: var(--gt-ab-color, #00FFCC) !important; border-radius: 2px; z-index: 30; pointer-events: none; box-shadow: 0 0 6px var(--gt-ab-color, #00FFCC) !important; transition: left 0.1s; }
         
@@ -16,7 +16,7 @@
         .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2147483645; background: rgba(0,0,0,0); touch-action: none; display: none; pointer-events: auto; }
         :fullscreen .gt-ui-layer.gt-ui-layer .gt-lock-shield, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; }
         
-        .gt-ui-layer.gt-ui-layer .gt-btn-base { position: absolute; width: calc(var(--gt-scale, 1) * 26px); height: calc(var(--gt-scale, 1) * 26px); display: flex; align-items: center; justify-content: center; z-index: 2147483647; opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.15s ease; border: none; background: transparent; color: rgba(255, 255, 255, 0.95); filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.8)); }
+        .gt-ui-layer.gt-ui-layer .gt-btn-base { position: absolute; max-width: calc(100% - 8px) !important; max-height: calc(100% - 8px) !important; box-sizing: border-box !important; width: calc(var(--gt-scale, 1) * 26px); height: calc(var(--gt-scale, 1) * 26px); display: flex; align-items: center; justify-content: center; z-index: 2147483647; opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.15s ease; border: none; background: transparent; color: rgba(255, 255, 255, 0.95); filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.8)); }
         .gt-ui-layer.gt-ui-layer .gt-btn-base * { pointer-events: none !important; }
         .gt-ui-layer.gt-ui-layer .gt-btn-base svg { width: calc(var(--gt-scale, 1) * 15px); height: calc(var(--gt-scale, 1) * 15px); transition: all 0.2s ease; transform-origin: center center; fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
         .gt-ui-layer.gt-ui-layer .gt-btn-base svg * { fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
@@ -37,8 +37,8 @@
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { font-size: calc(var(--gt-scale, 1) * 11px); font-weight: 800; font-family: system-ui; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap !important; padding: 0 !important; }
         .gt-ui-layer.gt-ui-layer .gt-info-mode { background: transparent !important; color: #fff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.8); border: none !important; }
         /* hj56：折叠按钮信息模式防重叠——宽度随文本自适应，span 不被站点 CSS 绝对定位，svg 不与文本叠 */
-        .gt-ui-layer.gt-ui-layer .gt-toggle-btn { width: max-content !important; max-width: 40vw; overflow: visible; }
-        .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { position: static !important; flex: none; }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn { width: max-content !important; max-width: min(40vw, calc(100% - 8px)) !important; overflow: hidden !important; } /* hj58：toggle 宽度上限按 UI 层而非视口，信息文本过长截断不溢出 */
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { position: static !important; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn svg { flex: none; }
         .gt-ui-layer.gt-ui-layer .gt-info-mode svg { display: none !important; }
         .gt-ui-layer.gt-ui-layer .gt-classic-mode { background: transparent !important; color: #fff !important; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); border: none !important; }
@@ -205,6 +205,8 @@
             pointer-events: none;
             transition: opacity 0.3s ease, transform 0.2s ease;
             box-sizing: border-box !important;
+            max-width: calc(100vw - 16px) !important;
+            overflow: hidden !important;
             box-shadow: 0 2px 10px rgba(0,0,0,0.15) !important;
             border: 1px solid rgba(255,255,255,0.08) !important;
         }

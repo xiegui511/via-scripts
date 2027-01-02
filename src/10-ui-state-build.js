@@ -122,6 +122,34 @@
         }
     };
 
+    // hj58：最终钳制——所有 UI 层内按钮（默认 CSS 定位/展开列/toggle）不得越出 UI 层。
+    // 默认定位在小高度/窄宽下 top 可达 122*S、AB 横向 offset 可越界，这里统一收回。
+    const clampUiButtons = (video) => {
+        const uiLayer = video && video.gtUI;
+        if (!uiLayer) return;
+        const ur = uiLayer.getBoundingClientRect();
+        if (!ur || ur.width < 20 || ur.height < 20) return;
+        uiLayer.querySelectorAll('.gt-btn-base').forEach(b => {
+            if (b.classList.contains('gt-col-hidden') || b.classList.contains('hidden-by-state')) return;
+            if (b.parentNode !== uiLayer) return;
+            const r = b.getBoundingClientRect();
+            if (!r || r.width === 0 || r.height === 0) return;
+            const gap = 2;
+            let dx = 0, dy = 0;
+            if (r.left < ur.left + gap) dx = ur.left + gap - r.left;
+            else if (r.right > ur.right - gap) dx = ur.right - gap - r.right;
+            if (r.top < ur.top + gap) dy = ur.top + gap - r.top;
+            else if (r.bottom > ur.bottom - gap) dy = ur.bottom - gap - r.bottom;
+            if (!dx && !dy) return;
+            const left = Math.max(gap, Math.min(r.left - ur.left + dx, Math.max(gap, ur.width - r.width - gap)));
+            const top = Math.max(gap, Math.min(r.top - ur.top + dy, Math.max(gap, ur.height - r.height - gap)));
+            b.style.setProperty('left', `${Math.round(left)}px`, 'important');
+            b.style.setProperty('right', 'auto', 'important');
+            b.style.setProperty('top', `${Math.round(top)}px`, 'important');
+            b.style.setProperty('transform', 'none', 'important');
+        });
+    };
+
     const layoutColumns = (root, video, btns) => {
         if (!video || !video.gtUI || !video.gtState) return;
         const uiLayer = video.gtUI;
@@ -214,12 +242,22 @@
                     const b = btnEls[cls];
                     if (b && !b.classList.contains('hidden-by-state')) visCount++;
                 });
-                const listH = visCount * (bHeight + 5);
-
-                if (top + listH > ch - margin) {
-                    top = currentY - margin - listH;
+                // hj58：列高超可用高度时压缩步距（可轻微重叠）而不是溢出底部；
+                // 优先 toggle 下方，放不下翻到上方，仍放不下贴顶压缩
+                let step = bHeight + 5;
+                const availBelow = ch - margin - top;
+                const availAbove = currentY - margin * 2;
+                if (visCount > 0 && visCount * step > availBelow) {
+                    if (visCount * step <= availAbove) {
+                        top = currentY - margin - visCount * step;
+                    } else {
+                        const avail = Math.max(availBelow, availAbove, ch - margin * 2);
+                        step = Math.max(14, Math.min(step, avail / visCount));
+                        top = availBelow >= availAbove ? top : Math.max(margin, currentY - margin - visCount * step);
+                        if (top + visCount * step > ch - margin) top = Math.max(margin, ch - margin - visCount * step);
+                    }
                 }
-                top = Math.max(margin, top);
+                top = Math.max(margin, Math.min(top, Math.max(margin, ch - margin - bHeight)));
 
                 let renderIndex = 0;
                 let firstVisibleTop = null;
@@ -231,7 +269,7 @@
                     b.classList.remove('gt-col-hidden');
 
                     if (!b.classList.contains('hidden-by-state')) {
-                        const currentTop = top + renderIndex * (bHeight + 5);
+                        const currentTop = Math.max(margin, Math.min(top + renderIndex * step, Math.max(margin, ch - margin - bHeight)));
                         if (firstVisibleTop === null) firstVisibleTop = currentTop;
 
                         b.style.setProperty('top', `${currentTop}px`, 'important');
@@ -252,8 +290,8 @@
                     const abBtn = btnAb, abcBtn = btnAbc;
                     const offset1 = isFS ? 48 * FS : 36 * S;
                     const offset2 = isFS ? 102 * FS : 76 * S;
-                    if (abBtn) { abBtn.classList.remove('gt-col-hidden'); abBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abBtn.style.setProperty('left', `${currentX + offset1}px`, 'important'); abBtn.style.setProperty('right', `auto`, 'important'); abBtn.style.setProperty('transform', 'none', 'important'); }
-                    if (abcBtn) { abcBtn.classList.remove('gt-col-hidden'); abcBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abcBtn.style.setProperty('left', `${currentX + offset2}px`, 'important'); abcBtn.style.setProperty('right', `auto`, 'important'); abcBtn.style.setProperty('transform', 'none', 'important'); }
+                    if (abBtn) { abBtn.classList.remove('gt-col-hidden'); abBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abBtn.style.setProperty('left', `${Math.max(2, Math.min(currentX + offset1, cw - (isFS ? 48 * FS : 36 * S) - 2))}px`, 'important'); abBtn.style.setProperty('right', `auto`, 'important'); abBtn.style.setProperty('transform', 'none', 'important'); }
+                    if (abcBtn) { abcBtn.classList.remove('gt-col-hidden'); abcBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abcBtn.style.setProperty('left', `${Math.max(2, Math.min(currentX + offset2, cw - (isFS ? 36 * FS : 28 * S) - 2))}px`, 'important'); abcBtn.style.setProperty('right', `auto`, 'important'); abcBtn.style.setProperty('transform', 'none', 'important'); }
                 }
 
             } else {
@@ -276,11 +314,13 @@
                 tglL.style.display = 'none'; tglR.style.display = 'none';
             }
         }
+        clampUiButtons(video); // hj58
     };
 
     // 全量刷新组合：配置变更/全屏同步/触摸开始等状态可能多处变化时用；只改图标或只改布局的调用点直接调单项
     const updateUIState = (root, video) => {
         if (!video || !video.gtUI) return;
+        applyFixedScale(root || video.gtRoot, video, video.gtUI, nativeVideoEl === video); // hj58：几何/缩放随视频尺寸重算
         syncMiniProgressYield(video); // hj57：迷你条避让站点进度条（内部 700ms 节流，wakeUpUI 经此覆盖）
         const btns = collectUiButtons(video);
         renderIcons(root, video, btns);
@@ -548,12 +588,8 @@
         });
 
         if (video.gtUI) {
-            if (video.gtUI.parentNode !== container) {
-                container.appendChild(video.gtUI);
-                if (typeof applyFixedScale === 'function') {
-                    applyFixedScale(root, video, video.gtUI, nativeVideoEl === video);
-                }
-            }
+            if (video.gtUI.parentNode !== container) container.appendChild(video.gtUI);
+            if (typeof applyFixedScale === 'function') applyFixedScale(root, video, video.gtUI, nativeVideoEl === video);
         } else {
             video.gtUI = buildUI(root, video);
         }

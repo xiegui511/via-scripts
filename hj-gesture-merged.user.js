@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj57
+// @version      72.12-hj58
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -634,20 +634,68 @@
         if ('ontouchstart' in window || navigator.maxTouchPoints > 0) { if (logicalW === 0 || Math.abs(logicalW - screenW) > 50) { if (screenW < 600) { logicalW = screenW; GM_setValue('gt_logical_w', logicalW); } else if (logicalW === 0) logicalW = 400; } }
         let scale = 1.0; const isMobileHW = logicalW > 0 && logicalW < 600;
         if (isMobileHW && innerW >= 800) { let fullScale = innerW / logicalW; if (containerH > 0 && !isNativeFull) { let maxAllowedScale = (containerH - 40) / 180; scale = Math.min(fullScale, Math.max(1.0, maxAllowedScale)); } else scale = fullScale; }
-        return scale;
+        // hj58：缩放封顶，桌面模式/异常 logicalW 时不再把按钮放大到溢出播放器
+        return Math.max(0.5, Math.min(2.0, Number.isFinite(scale) ? scale : 1.0));
     };
 
     // UI 样式为全局静态表（GT_UI_CSS），缩放只改每层 CSS 变量，不再整段重写样式文本
     // --gt-scale=S；--gt-ts/--gt-fs 沿用原 TS/FS 公式（S>1 时分别为 0.75S/0.5S，否则 S/1）
+    // hj58：UI 层几何同步到 video 实际矩形。播放器根取最外层合格匹配（hj55），
+    // 根常比视频大（下方标题/控制区/留白），UI 层 inset:0 铺满根会让图标落到视频外。
+    // 按 video 相对父容器（根或 shadow host）的 offset+尺寸定位；缩放手势中 video
+    // rect 被 transform 放大，此时保留上次几何不跟随，避免按钮跟着缩放跑出。
+    const syncUiLayerGeometry = (root, video, uiLayer, forceFixed = false) => {
+        if (!uiLayer || !video || !video.getBoundingClientRect) return;
+        try {
+            if (video.gtState && video.gtState.scale > 1.05) return;
+            const vr = video.getBoundingClientRect();
+            if (!vr || vr.width < 20 || vr.height < 20) return;
+            if (forceFixed || nativeVideoEl === video) {
+                const sig = `f${Math.round(vr.left)},${Math.round(vr.top)},${Math.round(vr.width)},${Math.round(vr.height)}`;
+                if (uiLayer.dataset.gtGeo === sig) return;
+                uiLayer.dataset.gtGeo = sig;
+                uiLayer.style.setProperty('position', 'fixed', 'important');
+                uiLayer.style.setProperty('left', `${Math.round(vr.left)}px`, 'important');
+                uiLayer.style.setProperty('top', `${Math.round(vr.top)}px`, 'important');
+                uiLayer.style.setProperty('width', `${Math.round(vr.width)}px`, 'important');
+                uiLayer.style.setProperty('height', `${Math.round(vr.height)}px`, 'important');
+                return;
+            }
+            const parent = uiLayer.parentNode;
+            const host = parent && parent.nodeType === 11 ? parent.host : (parent && parent.getBoundingClientRect ? parent : root);
+            if (!host || !host.getBoundingClientRect) return;
+            const hr = host.getBoundingClientRect();
+            if (!hr || hr.width < 20 || hr.height < 20) return;
+            // 父容器可能被站点 transform 缩放：rect 差除以缩放比换回布局像素
+            const sx = host.offsetWidth ? hr.width / host.offsetWidth : 1;
+            const sy = host.offsetHeight ? hr.height / host.offsetHeight : 1;
+            const left = (vr.left - hr.left) / (sx || 1);
+            const top = (vr.top - hr.top) / (sy || 1);
+            const w = vr.width / (sx || 1);
+            const h = vr.height / (sy || 1);
+            const sig = `a${Math.round(left)},${Math.round(top)},${Math.round(w)},${Math.round(h)}`;
+            if (uiLayer.dataset.gtGeo === sig) return;
+            uiLayer.dataset.gtGeo = sig;
+            uiLayer.style.setProperty('position', 'absolute', 'important');
+            uiLayer.style.setProperty('left', `${Math.round(left)}px`, 'important');
+            uiLayer.style.setProperty('top', `${Math.round(top)}px`, 'important');
+            uiLayer.style.setProperty('width', `${Math.round(w)}px`, 'important');
+            uiLayer.style.setProperty('height', `${Math.round(h)}px`, 'important');
+            uiLayer.style.setProperty('right', 'auto', 'important');
+            uiLayer.style.setProperty('bottom', 'auto', 'important');
+        } catch (e) { gtWarn('syncUiLayerGeometry', e); }
+    };
+
     const applyFixedScale = (root, video, uiLayer, forceFixed = false) => {
         if (!uiLayer) return;
-        const containerH = (root ? root.clientHeight : 0) || video.clientHeight || window.innerHeight;
+        const containerH = video.clientHeight || (root ? root.clientHeight : 0) || window.innerHeight;
         const S = getDeviceScale(containerH, video.dataset.gtIsPreview === 'true', nativeVideoEl === video);
         uiLayer.style.setProperty('--gt-scale', S);
         uiLayer.style.setProperty('--gt-ts', S > 1.0 ? S * 0.75 : S);
         uiLayer.style.setProperty('--gt-fs', S > 1.0 ? S * 0.5 : 1.0);
         uiLayer.classList.toggle('gt-native-full', nativeVideoEl === video);
         uiLayer.classList.toggle('gt-force-fixed', !!forceFixed);
+        syncUiLayerGeometry(root, video, uiLayer, forceFixed);
     };
 
     // postMessage 只保留瞬时动作：草稿预览（未保存）、方向锁定、强制显示 UI；
@@ -891,6 +939,11 @@
         let rightEdge = Math.min(rect.right, window.innerWidth);
         let rightDist = window.innerWidth - rightEdge;
         rightDist = Math.max(0, rightDist) + gap;
+        // hj58：悬浮栏钳制在视口内——栏比视频宽/视频贴边时左端不跑出屏幕，上下不越界
+        const barW = bar.getBoundingClientRect().width || bar.offsetWidth || 0;
+        if (barW > 0) rightDist = Math.min(rightDist, Math.max(8, window.innerWidth - barW - 8));
+        rightDist = Math.max(8, rightDist);
+        top = Math.max(8, Math.min(top, Math.max(8, window.innerHeight - barHeight - 8)));
 
         // C13：原 top/right 定位等价换 transform——锚点 top:0/right:0 时 translate(-rightDist, top)
         // 使右边缘距视口右 rightDist、上边缘距视口顶 top，与原 top/right 像素位置一致
@@ -911,7 +964,19 @@
         });
     };
     window.addEventListener('scroll', syncAllFloatBars, { passive: true });
-    window.addEventListener('resize', syncAllFloatBars, { passive: true });
+    // hj58：resize/方向变化后重算 UI 几何与列布局（此前只同步悬浮栏，按钮停留在旧尺寸位置跑出播放器）
+    let _gtResizeTimer = null;
+    const onGtResize = () => {
+        syncAllFloatBars();
+        if (_gtResizeTimer) clearTimeout(_gtResizeTimer);
+        _gtResizeTimer = setTimeout(() => {
+            document.querySelectorAll('video').forEach(v => {
+                if (v.gtUI && v.gtRoot) { try { updateUIState(v.gtRoot, v); } catch (e) { gtWarn('resize relayout', e); } }
+            });
+        }, 120);
+    };
+    window.addEventListener('resize', onGtResize, { passive: true });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', onGtResize, { passive: true });
 
     const forceSyncFullscreenUI = (ev) => {
         const isFsChange = !!(ev && ev.type && /fullscreen/i.test(ev.type));
@@ -1267,19 +1332,26 @@
         const posMap = gmCached('gt_btn_pos_sites', {});
         const sPos = posMap[getTopHost()] && posMap[getTopHost()][side];
         let pXorR = 0.01, py = 0.2;
-        if (sPos) {
-            pXorR = sPos[0];
+        if (Array.isArray(sPos)) {
+            // hj58：保存比例先钳到 [0,1] 并防 NaN/旧数据，窄屏/竖屏下再按像素钳制
+            if (Number.isFinite(sPos[0])) pXorR = Math.max(0, Math.min(1, sPos[0]));
             if (side === 'r' && pXorR > 0.5) pXorR = 1.0 - pXorR;
-            py = sPos[1];
+            if (Number.isFinite(sPos[1])) py = Math.max(0, Math.min(1, sPos[1]));
         }
-        const edgeGapX = isFS ? 35 : 4;
+        cw = Math.max(40, Number.isFinite(cw) ? cw : 40);
+        ch = Math.max(40, Number.isFinite(ch) ? ch : 40);
+        const edgeGapX = Math.min(isFS ? 35 : 4, Math.max(2, cw / 8));
         const edgeGapY = isFS ? 5 : 4;
-        pXorR = Math.max(0, Math.min(pXorR, (cw - tglWidth - edgeGapX) / cw));
-        py = Math.max(0, Math.min(py, (ch - bHeight - edgeGapY) / ch));
-        const y = Math.max(edgeGapY, Math.min(ch - bHeight - edgeGapY, py * ch));
+        tglWidth = Math.max(20, Math.min(Number.isFinite(tglWidth) ? tglWidth : 26, cw - edgeGapX * 2));
+        bHeight = Math.max(16, Math.min(Number.isFinite(bHeight) ? bHeight : 26, ch - edgeGapY * 2));
+        pXorR = Math.max(0, Math.min(pXorR, Math.max(0, (cw - tglWidth - edgeGapX) / cw)));
+        py = Math.max(0, Math.min(py, Math.max(0, (ch - bHeight - edgeGapY) / ch)));
+        const y = Math.max(edgeGapY, Math.min(Math.max(edgeGapY, ch - bHeight - edgeGapY), py * ch));
+        // 优先留在本侧半区，但半区放不下（窄屏/宽 toggle）时以不越出 UI 层为准
+        const maxOff = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth > edgeGapX ? cw / 2 - tglWidth : cw - tglWidth - edgeGapX, cw - tglWidth - edgeGapX));
         let x = 0, right = 0;
-        if (side === 'l') x = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth, pXorR * cw));
-        else right = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth, pXorR * cw));
+        if (side === 'l') x = Math.max(edgeGapX, Math.min(maxOff, pXorR * cw));
+        else right = Math.max(edgeGapX, Math.min(maxOff, pXorR * cw));
         return { x, right, y };
     };
     const applyColumnAnchor = (el, side, anchor) => {
@@ -1367,7 +1439,7 @@
             if (e.touches.length > 1) return;
             const dx = e.touches[0].clientX - startX, dy = e.touches[0].clientY - startY;
             if (Math.abs(dx) > 5 || Math.abs(dy) > 5) { isDragging = true; dragHasMoved = true; }
-            if (isDragging) { e.preventDefault(); btn.style.transform = `translate3d(${dx}px, ${dy}px, 0)`; }
+            if (isDragging) { e.preventDefault(); const pr = btn.parentNode ? btn.parentNode.getBoundingClientRect() : null; const cdx = pr ? Math.max(-initLeft + 2, Math.min(pr.width - initLeft - btn.offsetWidth - 2, dx)) : dx; const cdy = pr ? Math.max(-initTop + 2, Math.min(pr.height - initTop - btn.offsetHeight - 2, dy)) : dy; btn.style.transform = `translate3d(${cdx}px, ${cdy}px, 0)`; }
         }, {passive: false, capture: true});
         btn.addEventListener('touchend', e => {
             e.stopPropagation(); e.stopImmediatePropagation();
@@ -1391,7 +1463,7 @@
                 let posMap = GM_getValue('gt_btn_pos_sites', {}); if (!posMap || typeof posMap !== 'object' || Array.isArray(posMap)) posMap = {};
                 if (!posMap[getTopHost()] || typeof posMap[getTopHost()] !== 'object') posMap[getTopHost()] = {};
                 let pVal = side === 'l' ? (finalX / uiRect.width) : ((uiRect.width - finalX - bRect.width) / uiRect.width);
-                posMap[getTopHost()][side] = [pVal, finalY / uiRect.height];
+                posMap[getTopHost()][side] = [Math.max(0, Math.min(1, pVal)), Math.max(0, Math.min(1, finalY / uiRect.height))];
                 GM_setValue('gt_btn_pos_sites', posMap);
                 _cfgCache.delete('gt_btn_pos_sites'); // 拖动保存后失效缓存，下面 applyTogglePos 立即读到新位置
                 broadcastSavedConfig({ type: 'gt_col_update' }); // 其它 frame 经 GM 监听刷新；不支持时降级广播刷新列布局
@@ -2034,7 +2106,7 @@
     // 全局静态 UI 样式表：只注入一份（文档级 GM_addStyle；Shadow DOM 内由 buildUI 注入同一份文本）。
     // 缩放尺寸全部走 CSS 变量 --gt-scale/--gt-ts/--gt-fs（applyFixedScale 按视频设置），选择器用双类提高特异性以替代原 #uid。
     const GT_UI_CSS = `
-        .gt-ui-layer.gt-ui-layer { position: absolute !important; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none !important; z-index: 2147483647 !important; }
+        .gt-ui-layer.gt-ui-layer { position: absolute !important; top: 0; left: 0; width: 100%; height: 100%; max-width: 100% !important; max-height: 100% !important; overflow: hidden !important; box-sizing: border-box !important; pointer-events: none !important; z-index: 2147483647 !important; } /* hj58：几何由 syncUiLayerGeometry 同步到 video 矩形，overflow 兜底裁剪，图标不跑到播放器外 */
         .gt-ui-layer.gt-ui-layer .gt-mini-progress { position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: rgba(255,255,255,0.15); z-index: 2147483640; pointer-events: none; overflow: hidden; transition: height 0.2s, opacity 0.3s; box-shadow: 0 -1px 1px rgba(0,0,0,0.2); opacity: var(--gt-pb-opacity, 0.9) !important; display: var(--gt-pb-display-w, block) !important; }
         .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-ab-marker-a, .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-ab-marker-b { position: absolute; top: -1px; width: 3px; height: calc(100% + 2px); background: var(--gt-ab-color, #00FFCC) !important; border-radius: 2px; z-index: 30; pointer-events: none; box-shadow: 0 0 6px var(--gt-ab-color, #00FFCC) !important; transition: left 0.1s; }
         
@@ -2051,7 +2123,7 @@
         .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2147483645; background: rgba(0,0,0,0); touch-action: none; display: none; pointer-events: auto; }
         :fullscreen .gt-ui-layer.gt-ui-layer .gt-lock-shield, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; }
         
-        .gt-ui-layer.gt-ui-layer .gt-btn-base { position: absolute; width: calc(var(--gt-scale, 1) * 26px); height: calc(var(--gt-scale, 1) * 26px); display: flex; align-items: center; justify-content: center; z-index: 2147483647; opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.15s ease; border: none; background: transparent; color: rgba(255, 255, 255, 0.95); filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.8)); }
+        .gt-ui-layer.gt-ui-layer .gt-btn-base { position: absolute; max-width: calc(100% - 8px) !important; max-height: calc(100% - 8px) !important; box-sizing: border-box !important; width: calc(var(--gt-scale, 1) * 26px); height: calc(var(--gt-scale, 1) * 26px); display: flex; align-items: center; justify-content: center; z-index: 2147483647; opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.15s ease; border: none; background: transparent; color: rgba(255, 255, 255, 0.95); filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.8)); }
         .gt-ui-layer.gt-ui-layer .gt-btn-base * { pointer-events: none !important; }
         .gt-ui-layer.gt-ui-layer .gt-btn-base svg { width: calc(var(--gt-scale, 1) * 15px); height: calc(var(--gt-scale, 1) * 15px); transition: all 0.2s ease; transform-origin: center center; fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
         .gt-ui-layer.gt-ui-layer .gt-btn-base svg * { fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
@@ -2072,8 +2144,8 @@
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { font-size: calc(var(--gt-scale, 1) * 11px); font-weight: 800; font-family: system-ui; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap !important; padding: 0 !important; }
         .gt-ui-layer.gt-ui-layer .gt-info-mode { background: transparent !important; color: #fff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.8); border: none !important; }
         /* hj56：折叠按钮信息模式防重叠——宽度随文本自适应，span 不被站点 CSS 绝对定位，svg 不与文本叠 */
-        .gt-ui-layer.gt-ui-layer .gt-toggle-btn { width: max-content !important; max-width: 40vw; overflow: visible; }
-        .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { position: static !important; flex: none; }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn { width: max-content !important; max-width: min(40vw, calc(100% - 8px)) !important; overflow: hidden !important; } /* hj58：toggle 宽度上限按 UI 层而非视口，信息文本过长截断不溢出 */
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { position: static !important; flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn svg { flex: none; }
         .gt-ui-layer.gt-ui-layer .gt-info-mode svg { display: none !important; }
         .gt-ui-layer.gt-ui-layer .gt-classic-mode { background: transparent !important; color: #fff !important; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); border: none !important; }
@@ -2240,6 +2312,8 @@
             pointer-events: none;
             transition: opacity 0.3s ease, transform 0.2s ease;
             box-sizing: border-box !important;
+            max-width: calc(100vw - 16px) !important;
+            overflow: hidden !important;
             box-shadow: 0 2px 10px rgba(0,0,0,0.15) !important;
             border: 1px solid rgba(255,255,255,0.08) !important;
         }
@@ -2436,6 +2510,34 @@
         }
     };
 
+    // hj58：最终钳制——所有 UI 层内按钮（默认 CSS 定位/展开列/toggle）不得越出 UI 层。
+    // 默认定位在小高度/窄宽下 top 可达 122*S、AB 横向 offset 可越界，这里统一收回。
+    const clampUiButtons = (video) => {
+        const uiLayer = video && video.gtUI;
+        if (!uiLayer) return;
+        const ur = uiLayer.getBoundingClientRect();
+        if (!ur || ur.width < 20 || ur.height < 20) return;
+        uiLayer.querySelectorAll('.gt-btn-base').forEach(b => {
+            if (b.classList.contains('gt-col-hidden') || b.classList.contains('hidden-by-state')) return;
+            if (b.parentNode !== uiLayer) return;
+            const r = b.getBoundingClientRect();
+            if (!r || r.width === 0 || r.height === 0) return;
+            const gap = 2;
+            let dx = 0, dy = 0;
+            if (r.left < ur.left + gap) dx = ur.left + gap - r.left;
+            else if (r.right > ur.right - gap) dx = ur.right - gap - r.right;
+            if (r.top < ur.top + gap) dy = ur.top + gap - r.top;
+            else if (r.bottom > ur.bottom - gap) dy = ur.bottom - gap - r.bottom;
+            if (!dx && !dy) return;
+            const left = Math.max(gap, Math.min(r.left - ur.left + dx, Math.max(gap, ur.width - r.width - gap)));
+            const top = Math.max(gap, Math.min(r.top - ur.top + dy, Math.max(gap, ur.height - r.height - gap)));
+            b.style.setProperty('left', `${Math.round(left)}px`, 'important');
+            b.style.setProperty('right', 'auto', 'important');
+            b.style.setProperty('top', `${Math.round(top)}px`, 'important');
+            b.style.setProperty('transform', 'none', 'important');
+        });
+    };
+
     const layoutColumns = (root, video, btns) => {
         if (!video || !video.gtUI || !video.gtState) return;
         const uiLayer = video.gtUI;
@@ -2528,12 +2630,22 @@
                     const b = btnEls[cls];
                     if (b && !b.classList.contains('hidden-by-state')) visCount++;
                 });
-                const listH = visCount * (bHeight + 5);
-
-                if (top + listH > ch - margin) {
-                    top = currentY - margin - listH;
+                // hj58：列高超可用高度时压缩步距（可轻微重叠）而不是溢出底部；
+                // 优先 toggle 下方，放不下翻到上方，仍放不下贴顶压缩
+                let step = bHeight + 5;
+                const availBelow = ch - margin - top;
+                const availAbove = currentY - margin * 2;
+                if (visCount > 0 && visCount * step > availBelow) {
+                    if (visCount * step <= availAbove) {
+                        top = currentY - margin - visCount * step;
+                    } else {
+                        const avail = Math.max(availBelow, availAbove, ch - margin * 2);
+                        step = Math.max(14, Math.min(step, avail / visCount));
+                        top = availBelow >= availAbove ? top : Math.max(margin, currentY - margin - visCount * step);
+                        if (top + visCount * step > ch - margin) top = Math.max(margin, ch - margin - visCount * step);
+                    }
                 }
-                top = Math.max(margin, top);
+                top = Math.max(margin, Math.min(top, Math.max(margin, ch - margin - bHeight)));
 
                 let renderIndex = 0;
                 let firstVisibleTop = null;
@@ -2545,7 +2657,7 @@
                     b.classList.remove('gt-col-hidden');
 
                     if (!b.classList.contains('hidden-by-state')) {
-                        const currentTop = top + renderIndex * (bHeight + 5);
+                        const currentTop = Math.max(margin, Math.min(top + renderIndex * step, Math.max(margin, ch - margin - bHeight)));
                         if (firstVisibleTop === null) firstVisibleTop = currentTop;
 
                         b.style.setProperty('top', `${currentTop}px`, 'important');
@@ -2566,8 +2678,8 @@
                     const abBtn = btnAb, abcBtn = btnAbc;
                     const offset1 = isFS ? 48 * FS : 36 * S;
                     const offset2 = isFS ? 102 * FS : 76 * S;
-                    if (abBtn) { abBtn.classList.remove('gt-col-hidden'); abBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abBtn.style.setProperty('left', `${currentX + offset1}px`, 'important'); abBtn.style.setProperty('right', `auto`, 'important'); abBtn.style.setProperty('transform', 'none', 'important'); }
-                    if (abcBtn) { abcBtn.classList.remove('gt-col-hidden'); abcBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abcBtn.style.setProperty('left', `${currentX + offset2}px`, 'important'); abcBtn.style.setProperty('right', `auto`, 'important'); abcBtn.style.setProperty('transform', 'none', 'important'); }
+                    if (abBtn) { abBtn.classList.remove('gt-col-hidden'); abBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abBtn.style.setProperty('left', `${Math.max(2, Math.min(currentX + offset1, cw - (isFS ? 48 * FS : 36 * S) - 2))}px`, 'important'); abBtn.style.setProperty('right', `auto`, 'important'); abBtn.style.setProperty('transform', 'none', 'important'); }
+                    if (abcBtn) { abcBtn.classList.remove('gt-col-hidden'); abcBtn.style.setProperty('top', `${firstVisibleTop}px`, 'important'); abcBtn.style.setProperty('left', `${Math.max(2, Math.min(currentX + offset2, cw - (isFS ? 36 * FS : 28 * S) - 2))}px`, 'important'); abcBtn.style.setProperty('right', `auto`, 'important'); abcBtn.style.setProperty('transform', 'none', 'important'); }
                 }
 
             } else {
@@ -2590,11 +2702,13 @@
                 tglL.style.display = 'none'; tglR.style.display = 'none';
             }
         }
+        clampUiButtons(video); // hj58
     };
 
     // 全量刷新组合：配置变更/全屏同步/触摸开始等状态可能多处变化时用；只改图标或只改布局的调用点直接调单项
     const updateUIState = (root, video) => {
         if (!video || !video.gtUI) return;
+        applyFixedScale(root || video.gtRoot, video, video.gtUI, nativeVideoEl === video); // hj58：几何/缩放随视频尺寸重算
         syncMiniProgressYield(video); // hj57：迷你条避让站点进度条（内部 700ms 节流，wakeUpUI 经此覆盖）
         const btns = collectUiButtons(video);
         renderIcons(root, video, btns);
@@ -2862,12 +2976,8 @@
         });
 
         if (video.gtUI) {
-            if (video.gtUI.parentNode !== container) {
-                container.appendChild(video.gtUI);
-                if (typeof applyFixedScale === 'function') {
-                    applyFixedScale(root, video, video.gtUI, nativeVideoEl === video);
-                }
-            }
+            if (video.gtUI.parentNode !== container) container.appendChild(video.gtUI);
+            if (typeof applyFixedScale === 'function') applyFixedScale(root, video, video.gtUI, nativeVideoEl === video);
         } else {
             video.gtUI = buildUI(root, video);
         }
@@ -3362,7 +3472,7 @@
                 }
                 if (!v.dataset.gtCoreInit) initVideoCore(v);
                 applyResidentTouchStyles(v, v.gtRoot);
-                if (v.gtUI) syncMiniProgressYield(v, true); // hj57：看门狗强制复查迷你条避让
+                if (v.gtUI) { syncMiniProgressYield(v, true); applyFixedScale(v.gtRoot, v, v.gtUI, nativeVideoEl === v); } // hj57 迷你条避让 + hj58 几何同步（站点改布局不触发 resize 时兜底）
             } catch (e) { gtWarn('watchdog heal', e); }
         });
     };

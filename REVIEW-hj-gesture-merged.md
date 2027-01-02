@@ -271,3 +271,15 @@ userscript 必须单文件分发，所以不要运行时拆分，而是**源码�
 1. **保守检测**（`src/07` `syncMiniProgressYield`）：在播放器根内查 `input[type=range]`、`[role=slider]`、`[class*=progress/seek/scrub i]`；候选须位于视频底部区域（中心在视频下 45% 内）、宽 > 视频宽 40%、宽高比 ≥4、高度 1–56px 且不超视频高 25%；自身及祖先链（至播放器根）`display/visibility/opacity` 实际可见——站点靠控制栏容器淡出自动隐藏时能正确判为不可见。排除 `gt-` 元素、音量条（volume/音量/竖向/窄）、弹幕（danmaku/danmu/barrage）。检测不确定默认不隐藏。
 2. **隐藏/恢复**：站点条可见时给迷你条加独立类名 `gt-yield-site-bar`（CSS 只压 `opacity:0`，不改 `--gt-pb-display-w/f` 用户设置语义，带原有 0.3s 过渡）；站点控制栏隐藏后移除类名恢复。全屏/伪全屏同一规则；原生直链页（root 为 body）不扫全页、迷你条照常。
 3. **检测时机与性能**：`updateUIState`（`wakeUpUI` 经此覆盖）、`timeupdate`、1 秒定时器（暂停时恢复靠它）、5 秒看门狗强制复查；内部 700ms 节流，缓存候选元素引用，断开/失效/已隐藏才重查（候选上限 200）。
+
+---
+
+## 附：hj58 控制栏图标跑到播放器外修复（用户反馈）
+
+最可能原因：UI 层 `inset:0` 铺满播放器根，而根取最外层合格匹配（hj55）常比视频大（下方标题/控制区/留白），图标按根边缘定位落到视频外；其次默认定位小高度下 top 溢出、展开列不压缩、保存位置比例未钳制、resize 只同步悬浮栏不重排、缩放变量无封顶。
+
+1. **UI 层几何同步 video 矩形**（`src/05` `syncUiLayerGeometry`，`applyFixedScale` 调用）：按 video 相对父容器（根/shadow host，含 transform 缩放比换算）的 offset+尺寸定位；原生直链用 fixed 同步视口内矩形；缩放手势中保留上次几何。几何签名缓存避免重复写样式。CSS 兜底：UI 层 `overflow:hidden` + max 宽高裁剪。
+2. **按钮最终钳制**（`src/10` `clampUiButtons`，`layoutColumns` 末尾）：所有 UI 层内可见按钮越界即收回层内（留 2px 边距）；展开列高度不足时压缩步距而非溢出底部，AB/ABC 横向 offset 钳制；`updateUIState` 先重算几何/缩放再布局。
+3. **保存位置钳制**（`src/07`）：`gt_btn_pos_sites` 比例读时钳 [0,1] 防 NaN，像素再钳；窄屏半区放不下时以不越层为准；拖动中 transform 钳制、保存比例钳制。toggle 宽度上限改 `min(40vw, 100%-8px)`，信息文本截断（hj56 max-content 溢出修复）。
+4. **悬浮栏钳制**（`src/06`）：max-width 视口内，左右/上下钳制不跑出屏幕；resize/visualViewport resize 后 120ms 重算全部 UI 几何与列布局。
+5. **缩放封顶**：`getDeviceScale` 结果钳 [0.5, 2.0]，桌面模式/异常 logicalW 不再放大溢出；看门狗周期同步几何（站点改布局不触发 resize 时兜底）。站点根样式副作用未新增：position:relative 仅 static 时（绝对定位必需，不改变尺寸/overflow），transform 只作用 video 本身。

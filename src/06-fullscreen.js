@@ -127,6 +127,11 @@
         let rightEdge = Math.min(rect.right, window.innerWidth);
         let rightDist = window.innerWidth - rightEdge;
         rightDist = Math.max(0, rightDist) + gap;
+        // hj58：悬浮栏钳制在视口内——栏比视频宽/视频贴边时左端不跑出屏幕，上下不越界
+        const barW = bar.getBoundingClientRect().width || bar.offsetWidth || 0;
+        if (barW > 0) rightDist = Math.min(rightDist, Math.max(8, window.innerWidth - barW - 8));
+        rightDist = Math.max(8, rightDist);
+        top = Math.max(8, Math.min(top, Math.max(8, window.innerHeight - barHeight - 8)));
 
         // C13：原 top/right 定位等价换 transform——锚点 top:0/right:0 时 translate(-rightDist, top)
         // 使右边缘距视口右 rightDist、上边缘距视口顶 top，与原 top/right 像素位置一致
@@ -147,7 +152,19 @@
         });
     };
     window.addEventListener('scroll', syncAllFloatBars, { passive: true });
-    window.addEventListener('resize', syncAllFloatBars, { passive: true });
+    // hj58：resize/方向变化后重算 UI 几何与列布局（此前只同步悬浮栏，按钮停留在旧尺寸位置跑出播放器）
+    let _gtResizeTimer = null;
+    const onGtResize = () => {
+        syncAllFloatBars();
+        if (_gtResizeTimer) clearTimeout(_gtResizeTimer);
+        _gtResizeTimer = setTimeout(() => {
+            document.querySelectorAll('video').forEach(v => {
+                if (v.gtUI && v.gtRoot) { try { updateUIState(v.gtRoot, v); } catch (e) { gtWarn('resize relayout', e); } }
+            });
+        }, 120);
+    };
+    window.addEventListener('resize', onGtResize, { passive: true });
+    if (window.visualViewport) window.visualViewport.addEventListener('resize', onGtResize, { passive: true });
 
     const forceSyncFullscreenUI = (ev) => {
         const isFsChange = !!(ev && ev.type && /fullscreen/i.test(ev.type));

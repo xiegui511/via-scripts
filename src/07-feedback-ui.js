@@ -248,19 +248,26 @@
         const posMap = gmCached('gt_btn_pos_sites', {});
         const sPos = posMap[getTopHost()] && posMap[getTopHost()][side];
         let pXorR = 0.01, py = 0.2;
-        if (sPos) {
-            pXorR = sPos[0];
+        if (Array.isArray(sPos)) {
+            // hj58：保存比例先钳到 [0,1] 并防 NaN/旧数据，窄屏/竖屏下再按像素钳制
+            if (Number.isFinite(sPos[0])) pXorR = Math.max(0, Math.min(1, sPos[0]));
             if (side === 'r' && pXorR > 0.5) pXorR = 1.0 - pXorR;
-            py = sPos[1];
+            if (Number.isFinite(sPos[1])) py = Math.max(0, Math.min(1, sPos[1]));
         }
-        const edgeGapX = isFS ? 35 : 4;
+        cw = Math.max(40, Number.isFinite(cw) ? cw : 40);
+        ch = Math.max(40, Number.isFinite(ch) ? ch : 40);
+        const edgeGapX = Math.min(isFS ? 35 : 4, Math.max(2, cw / 8));
         const edgeGapY = isFS ? 5 : 4;
-        pXorR = Math.max(0, Math.min(pXorR, (cw - tglWidth - edgeGapX) / cw));
-        py = Math.max(0, Math.min(py, (ch - bHeight - edgeGapY) / ch));
-        const y = Math.max(edgeGapY, Math.min(ch - bHeight - edgeGapY, py * ch));
+        tglWidth = Math.max(20, Math.min(Number.isFinite(tglWidth) ? tglWidth : 26, cw - edgeGapX * 2));
+        bHeight = Math.max(16, Math.min(Number.isFinite(bHeight) ? bHeight : 26, ch - edgeGapY * 2));
+        pXorR = Math.max(0, Math.min(pXorR, Math.max(0, (cw - tglWidth - edgeGapX) / cw)));
+        py = Math.max(0, Math.min(py, Math.max(0, (ch - bHeight - edgeGapY) / ch)));
+        const y = Math.max(edgeGapY, Math.min(Math.max(edgeGapY, ch - bHeight - edgeGapY), py * ch));
+        // 优先留在本侧半区，但半区放不下（窄屏/宽 toggle）时以不越出 UI 层为准
+        const maxOff = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth > edgeGapX ? cw / 2 - tglWidth : cw - tglWidth - edgeGapX, cw - tglWidth - edgeGapX));
         let x = 0, right = 0;
-        if (side === 'l') x = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth, pXorR * cw));
-        else right = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth, pXorR * cw));
+        if (side === 'l') x = Math.max(edgeGapX, Math.min(maxOff, pXorR * cw));
+        else right = Math.max(edgeGapX, Math.min(maxOff, pXorR * cw));
         return { x, right, y };
     };
     const applyColumnAnchor = (el, side, anchor) => {
@@ -348,7 +355,7 @@
             if (e.touches.length > 1) return;
             const dx = e.touches[0].clientX - startX, dy = e.touches[0].clientY - startY;
             if (Math.abs(dx) > 5 || Math.abs(dy) > 5) { isDragging = true; dragHasMoved = true; }
-            if (isDragging) { e.preventDefault(); btn.style.transform = `translate3d(${dx}px, ${dy}px, 0)`; }
+            if (isDragging) { e.preventDefault(); const pr = btn.parentNode ? btn.parentNode.getBoundingClientRect() : null; const cdx = pr ? Math.max(-initLeft + 2, Math.min(pr.width - initLeft - btn.offsetWidth - 2, dx)) : dx; const cdy = pr ? Math.max(-initTop + 2, Math.min(pr.height - initTop - btn.offsetHeight - 2, dy)) : dy; btn.style.transform = `translate3d(${cdx}px, ${cdy}px, 0)`; }
         }, {passive: false, capture: true});
         btn.addEventListener('touchend', e => {
             e.stopPropagation(); e.stopImmediatePropagation();
@@ -372,7 +379,7 @@
                 let posMap = GM_getValue('gt_btn_pos_sites', {}); if (!posMap || typeof posMap !== 'object' || Array.isArray(posMap)) posMap = {};
                 if (!posMap[getTopHost()] || typeof posMap[getTopHost()] !== 'object') posMap[getTopHost()] = {};
                 let pVal = side === 'l' ? (finalX / uiRect.width) : ((uiRect.width - finalX - bRect.width) / uiRect.width);
-                posMap[getTopHost()][side] = [pVal, finalY / uiRect.height];
+                posMap[getTopHost()][side] = [Math.max(0, Math.min(1, pVal)), Math.max(0, Math.min(1, finalY / uiRect.height))];
                 GM_setValue('gt_btn_pos_sites', posMap);
                 _cfgCache.delete('gt_btn_pos_sites'); // 拖动保存后失效缓存，下面 applyTogglePos 立即读到新位置
                 broadcastSavedConfig({ type: 'gt_col_update' }); // 其它 frame 经 GM 监听刷新；不支持时降级广播刷新列布局

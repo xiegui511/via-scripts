@@ -42,7 +42,7 @@
                 }
                 if (!v.dataset.gtCoreInit) initVideoCore(v);
                 applyResidentTouchStyles(v, v.gtRoot);
-                if (v.gtUI) syncMiniProgressYield(v, true); // hj57：看门狗强制复查迷你条避让
+                if (v.gtUI) { syncMiniProgressYield(v, true); applyFixedScale(v.gtRoot, v, v.gtUI, nativeVideoEl === v); } // hj57 迷你条避让 + hj58 几何同步（站点改布局不触发 resize 时兜底）
             } catch (e) { gtWarn('watchdog heal', e); }
         });
     };

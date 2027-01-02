@@ -47,20 +47,68 @@
         if ('ontouchstart' in window || navigator.maxTouchPoints > 0) { if (logicalW === 0 || Math.abs(logicalW - screenW) > 50) { if (screenW < 600) { logicalW = screenW; GM_setValue('gt_logical_w', logicalW); } else if (logicalW === 0) logicalW = 400; } }
         let scale = 1.0; const isMobileHW = logicalW > 0 && logicalW < 600;
         if (isMobileHW && innerW >= 800) { let fullScale = innerW / logicalW; if (containerH > 0 && !isNativeFull) { let maxAllowedScale = (containerH - 40) / 180; scale = Math.min(fullScale, Math.max(1.0, maxAllowedScale)); } else scale = fullScale; }
-        return scale;
+        // hj58：缩放封顶，桌面模式/异常 logicalW 时不再把按钮放大到溢出播放器
+        return Math.max(0.5, Math.min(2.0, Number.isFinite(scale) ? scale : 1.0));
     };
 
     // UI 样式为全局静态表（GT_UI_CSS），缩放只改每层 CSS 变量，不再整段重写样式文本
     // --gt-scale=S；--gt-ts/--gt-fs 沿用原 TS/FS 公式（S>1 时分别为 0.75S/0.5S，否则 S/1）
+    // hj58：UI 层几何同步到 video 实际矩形。播放器根取最外层合格匹配（hj55），
+    // 根常比视频大（下方标题/控制区/留白），UI 层 inset:0 铺满根会让图标落到视频外。
+    // 按 video 相对父容器（根或 shadow host）的 offset+尺寸定位；缩放手势中 video
+    // rect 被 transform 放大，此时保留上次几何不跟随，避免按钮跟着缩放跑出。
+    const syncUiLayerGeometry = (root, video, uiLayer, forceFixed = false) => {
+        if (!uiLayer || !video || !video.getBoundingClientRect) return;
+        try {
+            if (video.gtState && video.gtState.scale > 1.05) return;
+            const vr = video.getBoundingClientRect();
+            if (!vr || vr.width < 20 || vr.height < 20) return;
+            if (forceFixed || nativeVideoEl === video) {
+                const sig = `f${Math.round(vr.left)},${Math.round(vr.top)},${Math.round(vr.width)},${Math.round(vr.height)}`;
+                if (uiLayer.dataset.gtGeo === sig) return;
+                uiLayer.dataset.gtGeo = sig;
+                uiLayer.style.setProperty('position', 'fixed', 'important');
+                uiLayer.style.setProperty('left', `${Math.round(vr.left)}px`, 'important');
+                uiLayer.style.setProperty('top', `${Math.round(vr.top)}px`, 'important');
+                uiLayer.style.setProperty('width', `${Math.round(vr.width)}px`, 'important');
+                uiLayer.style.setProperty('height', `${Math.round(vr.height)}px`, 'important');
+                return;
+            }
+            const parent = uiLayer.parentNode;
+            const host = parent && parent.nodeType === 11 ? parent.host : (parent && parent.getBoundingClientRect ? parent : root);
+            if (!host || !host.getBoundingClientRect) return;
+            const hr = host.getBoundingClientRect();
+            if (!hr || hr.width < 20 || hr.height < 20) return;
+            // 父容器可能被站点 transform 缩放：rect 差除以缩放比换回布局像素
+            const sx = host.offsetWidth ? hr.width / host.offsetWidth : 1;
+            const sy = host.offsetHeight ? hr.height / host.offsetHeight : 1;
+            const left = (vr.left - hr.left) / (sx || 1);
+            const top = (vr.top - hr.top) / (sy || 1);
+            const w = vr.width / (sx || 1);
+            const h = vr.height / (sy || 1);
+            const sig = `a${Math.round(left)},${Math.round(top)},${Math.round(w)},${Math.round(h)}`;
+            if (uiLayer.dataset.gtGeo === sig) return;
+            uiLayer.dataset.gtGeo = sig;
+            uiLayer.style.setProperty('position', 'absolute', 'important');
+            uiLayer.style.setProperty('left', `${Math.round(left)}px`, 'important');
+            uiLayer.style.setProperty('top', `${Math.round(top)}px`, 'important');
+            uiLayer.style.setProperty('width', `${Math.round(w)}px`, 'important');
+            uiLayer.style.setProperty('height', `${Math.round(h)}px`, 'important');
+            uiLayer.style.setProperty('right', 'auto', 'important');
+            uiLayer.style.setProperty('bottom', 'auto', 'important');
+        } catch (e) { gtWarn('syncUiLayerGeometry', e); }
+    };
+
     const applyFixedScale = (root, video, uiLayer, forceFixed = false) => {
         if (!uiLayer) return;
-        const containerH = (root ? root.clientHeight : 0) || video.clientHeight || window.innerHeight;
+        const containerH = video.clientHeight || (root ? root.clientHeight : 0) || window.innerHeight;
         const S = getDeviceScale(containerH, video.dataset.gtIsPreview === 'true', nativeVideoEl === video);
         uiLayer.style.setProperty('--gt-scale', S);
         uiLayer.style.setProperty('--gt-ts', S > 1.0 ? S * 0.75 : S);
         uiLayer.style.setProperty('--gt-fs', S > 1.0 ? S * 0.5 : 1.0);
         uiLayer.classList.toggle('gt-native-full', nativeVideoEl === video);
         uiLayer.classList.toggle('gt-force-fixed', !!forceFixed);
+        syncUiLayerGeometry(root, video, uiLayer, forceFixed);
     };
 
     // postMessage 只保留瞬时动作：草稿预览（未保存）、方向锁定、强制显示 UI；
