@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj43
+// @version      72.12-hj44
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -217,7 +217,7 @@
     const VIP_SELECTORS = '.mgp_container, .playerFlvContainer, .video-js, .vjs-custom-skin, .player-container, .art-video-player, .xgplayer, .tcplayer, .prism-player, .mui-player, [data-testid="videoComponent"], [data-testid="video-container"], [data-testid="player-root"], .player-wrapper, .one-video-player_display-w, .one-video-player, vk-video-player, [aria-label="Видео плеер"], [aria-label="Video Player"], .plyr, #html5video, #movie_player, .html5-video-player, .bpx-player-container, .dplayer, .artplayer-app, .MacPlayer, .ckplayer, #playleft, iframe';
     const FS_BTN_SELECTORS = '.art-icon-fullscreenOn, .art-control-fullscreen, .dplayer-full-icon, .plyr__control[data-plyr="fullscreen"], .vjs-fullscreen-control, .xgplayer-fullscreen, .tcplayer-fullscreen-btn, .prism-fullscreen-btn, [aria-label*="全屏"], [title*="全屏"], .fullscreen-btn, .bilibili-player-video-btn-fullscreen, [data-testid="btn-fullscreen"], [aria-label="На весь экран"], .fullscreen_toggle_button, [data-testid="fullscreen-toggle-button"], .mgp_fullscreen, .mgp_expand, .ytp-fullscreen-button, .mVideoPlay-fullscreen';
     
-    const IGNORE_TOUCH_SELECTORS = '#gt-settings-overlay, .gt-panel, .gt-scroll-area, .gt-btn-base, .gt-float-bar, button, [role="button"], [role="slider"], .ytp-chrome-bottom, .ytp-chrome-top, .ytp-button, .dplayer-controller, .dplayer-bar-wrap, .vjs-control-bar, .vjs-big-play-button, .art-bottom, .art-controls, .art-state, .bpx-player-control-wrap, .bpx-player-state-wrap, .plyr__controls, .plyr__control, .xgplayer-controls, .xgplayer-start, .tcplayer-controls, .prism-controlbar, .mui-player-controls, .wrapper-bottom, [data-testid="player_controls"], [data-testid="progress_bar"], [data-testid="volume-slider"], input[type="range"], .buttons-bar, .progress-bar-container, .controls_layer_1, .layout_top, .layout_bottom, .mgp_controls, .mgp_controlBar, [class*="control-bar"], [class*="controlBar"], [class*="controls-bar"], [class*="player-control"], [class*="play-btn"], [class*="pause-btn"]';
+    const IGNORE_TOUCH_SELECTORS = '.tx-fab, .tx-fab-panel, .tx-dl-box, #gt-settings-overlay, .gt-panel, .gt-scroll-area, .gt-btn-base, .gt-float-bar, button, [role="button"], [role="slider"], .ytp-chrome-bottom, .ytp-chrome-top, .ytp-button, .dplayer-controller, .dplayer-bar-wrap, .vjs-control-bar, .vjs-big-play-button, .art-bottom, .art-controls, .art-state, .bpx-player-control-wrap, .bpx-player-state-wrap, .plyr__controls, .plyr__control, .xgplayer-controls, .xgplayer-start, .tcplayer-controls, .prism-controlbar, .mui-player-controls, .wrapper-bottom, [data-testid="player_controls"], [data-testid="progress_bar"], [data-testid="volume-slider"], input[type="range"], .buttons-bar, .progress-bar-container, .controls_layer_1, .layout_top, .layout_bottom, .mgp_controls, .mgp_controlBar, [class*="control-bar"], [class*="controlBar"], [class*="controls-bar"], [class*="player-control"], [class*="play-btn"], [class*="pause-btn"]';
 
     let seekSec = GM_getValue('gt_seek_sec', 10);
     let seekMode = GM_getValue('gt_seek_mode', 'sec');
@@ -261,13 +261,7 @@
     };
 
     let sniffedUrl = ''; const mediaReg = /\.(m3u8|mpd|mp4|webm|flv)(\?|$)/i;
-    const sniff = (url) => { try { if (url && typeof url === 'string' && mediaReg.test(url) && url.startsWith('http')) sniffedUrl = url; } catch(e){} };
-    
-    const isSafeEnv = window.location.protocol.startsWith('http');
-    let oFetch; try { oFetch = window.fetch; } catch(e) {}
-    if (oFetch) { try { window.fetch = function(...args) { if(isSafeEnv){ try { let u = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url ? args[0].url : ''); sniff(u); } catch(e){} } return oFetch.apply(window, args); }; } catch(e) {} }
-    let oOpen; try { oOpen = XMLHttpRequest.prototype.open; } catch(e) {}
-    if (oOpen) { try { XMLHttpRequest.prototype.open = function(method, url, ...rest) { if(isSafeEnv){ try { sniff(url); } catch(e){} } return oOpen.call(this, method, url, ...rest); }; } catch(e) {} }
+    // 不再 hook window.fetch / XMLHttpRequest.prototype.open：糖心解锁脚本自己接管网络层，避免冲突
 
     const broadcastMsg = (msg) => { try { window.top.postMessage(msg, '*'); } catch(e){} try { document.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage(msg, '*'); } catch(e){} }); } catch(e){} };
 
