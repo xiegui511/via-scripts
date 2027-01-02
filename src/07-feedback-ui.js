@@ -1,0 +1,303 @@
+    const getRef = (video, key, selector) => {
+        if (!video || !video.gtUI) return null;
+        const refs = video.gtRefs || (video.gtRefs = {});
+        let el = refs[key];
+        if (el && el.isConnected) return el;
+        el = video.gtUI.querySelector(selector);
+        if (el) refs[key] = el; else delete refs[key];
+        return el;
+    };
+    // 按钮可能被转移到悬浮栏：缓存命中且仍连接就直接用，查找时双向寻址
+    const getBtnRef = (video, cls) => {
+        if (!video) return null;
+        const refs = video.gtRefs || (video.gtRefs = {});
+        let el = refs[cls];
+        if (el && el.isConnected) return el;
+        el = (video.gtUI ? video.gtUI.querySelector('.' + cls) : null) || (video.gtFloatBar ? video.gtFloatBar.querySelector('.' + cls) : null);
+        if (el) refs[cls] = el; else delete refs[cls];
+        return el;
+    };
+    // innerHTML diff：内容没变就不重写，避免每次 updateUIState 销毁重建全部 SVG
+    const setHtmlIfChanged = (el, html) => { if (el && el._gtHtml !== html) { el._gtHtml = html; el.innerHTML = TT(html); } };
+
+    const showMsg = (txt, video = null, duration = 800) => {
+        const owner = (video && video.gtUI) ? video : (GS.targetV && GS.targetV.gtUI ? GS.targetV : null);
+        let uiLayer = owner ? owner.gtUI : null; let t;
+        if (uiLayer) {
+            t = getRef(owner, 'toast', '.gt-toast');
+            if (!t) { t = document.createElement('div'); t.className = 'gt-toast'; uiLayer.appendChild(t); owner.gtRefs.toast = t; } t.style.position = 'absolute';
+        } else {
+            t = document.getElementById('gt-toast-global');
+            if (!t) { t = document.createElement('div'); t.id = 'gt-toast-global'; t.className = 'gt-toast'; (document.body || document.documentElement).appendChild(t); }
+            t.style.position = 'fixed'; t.style.zIndex = '2147483647';
+            const isFS = !!getFS() || (GS.targetP && GS.targetP.classList.contains('gt-fullscreen-active'));
+            const baseS = getDeviceScale(window.innerHeight, false), TS = baseS > 1.0 ? baseS * 0.75 : baseS, FS = baseS > 1.0 ? baseS * 0.5 : 1.0; 
+            const activeS = isFS ? FS : TS;
+            t.style.padding = `${4 * activeS}px ${10 * activeS}px`; t.style.borderRadius = `${4 * activeS}px`; t.style.fontSize = `${14 * activeS}px`; t.style.textShadow = `0 0 ${2 * activeS}px #000`;
+        }
+        t.innerText = txt; t.classList.add('show');
+        if (t.gtTimer) clearTimeout(t.gtTimer); t.gtTimer = setTimeout(() => t.classList.remove('show'), duration);
+    };
+
+    const updateRateHud = (video, rate, progress = 0, locked = false) => {
+        const owner = (video && video.gtUI) ? video : (GS.targetV && GS.targetV.gtUI ? GS.targetV : null);
+        const uiLayer = owner ? owner.gtUI : null;
+        if (!uiLayer) return;
+        let hud = getRef(owner, 'rateHud', '.gt-rate-hud');
+        if (!hud) {
+            hud = document.createElement('div');
+            hud.className = 'gt-rate-hud';
+            hud.innerHTML = TT(`<span class="gt-rh-val"></span><span class="gt-rh-sep"></span><span class="gt-rh-hint"><span class="gt-rh-up">↑</span><span class="gt-rh-ico"></span><span class="gt-rh-txt"></span></span>`);
+            uiLayer.appendChild(hud);
+            owner.gtRefs.rateHud = hud;
+            owner.gtRefs.rhVal = hud.querySelector('.gt-rh-val'); owner.gtRefs.rhIco = hud.querySelector('.gt-rh-ico'); owner.gtRefs.rhTxt = hud.querySelector('.gt-rh-txt');
+        }
+        const rhVal = (owner.gtRefs.rhVal && owner.gtRefs.rhVal.isConnected) ? owner.gtRefs.rhVal : (owner.gtRefs.rhVal = hud.querySelector('.gt-rh-val'));
+        rhVal.innerText = `${rate.toFixed(1)}x`;
+        const wasLocked = hud.dataset.locked === '1';
+        if (wasLocked !== locked || !hud.dataset.init) {
+            hud.dataset.init = '1';
+            hud.dataset.locked = locked ? '1' : '0';
+            hud.classList.toggle('is-locked', locked);
+            const ico = (owner.gtRefs.rhIco && owner.gtRefs.rhIco.isConnected) ? owner.gtRefs.rhIco : (owner.gtRefs.rhIco = hud.querySelector('.gt-rh-ico'));
+            setHtmlIfChanged(ico, locked ? SVG_LOCK : SVG_UNLOCK);
+            ico.classList.remove('gt-pop-anim'); void ico.offsetWidth; ico.classList.add('gt-pop-anim');
+            const rhTxt = (owner.gtRefs.rhTxt && owner.gtRefs.rhTxt.isConnected) ? owner.gtRefs.rhTxt : (owner.gtRefs.rhTxt = hud.querySelector('.gt-rh-txt'));
+            rhTxt.innerText = locked ? i18n.rateReleaseLock : i18n.rateSwipeLock;
+        }
+        // 阻尼跟随位移：随上滑进度轻柔上提，锁定后定格在 -8px
+        const lift = locked ? -8 : -(progress * 6);
+        hud.style.transform = `translate(-50%, ${lift.toFixed(1)}px)`;
+        hud.classList.add('show');
+    };
+
+    const hideRateHud = (video) => {
+        const owner = (video && video.gtUI) ? video : (GS.targetV && GS.targetV.gtUI ? GS.targetV : null);
+        if (!owner) return;
+        const hud = getRef(owner, 'rateHud', '.gt-rate-hud');
+        if (hud) {
+            hud.classList.remove('show', 'is-locked');
+            hud.dataset.locked = '0';
+            hud.style.transform = 'translate(-50%, 0)';
+        }
+    };
+
+    // 左右列锚点计算只此一处（B9）：按站点保存的比例位置 + 边缘间隙钳制出折叠按钮的 x/right/y；
+    // bHeight 由调用方按各自口径传入（拖动后定位用 TS 口径、列布局用 S 口径，沿用原差异不改）
+    const calcColumnAnchor = (side, cw, ch, tglWidth, bHeight, isFS) => {
+        const posMap = gmCached('gt_btn_pos_sites', {});
+        const sPos = posMap[getTopHost()] && posMap[getTopHost()][side];
+        let pXorR = 0.01, py = 0.2;
+        if (sPos) {
+            pXorR = sPos[0];
+            if (side === 'r' && pXorR > 0.5) pXorR = 1.0 - pXorR;
+            py = sPos[1];
+        }
+        const edgeGapX = isFS ? 35 : 4;
+        const edgeGapY = isFS ? 5 : 4;
+        pXorR = Math.max(0, Math.min(pXorR, (cw - tglWidth - edgeGapX) / cw));
+        py = Math.max(0, Math.min(py, (ch - bHeight - edgeGapY) / ch));
+        const y = Math.max(edgeGapY, Math.min(ch - bHeight - edgeGapY, py * ch));
+        let x = 0, right = 0;
+        if (side === 'l') x = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth, pXorR * cw));
+        else right = Math.max(edgeGapX, Math.min(cw / 2 - tglWidth, pXorR * cw));
+        return { x, right, y };
+    };
+    const applyColumnAnchor = (el, side, anchor) => {
+        if (side === 'l') {
+            el.style.setProperty('left', `${anchor.x}px`, 'important');
+            el.style.setProperty('right', 'auto', 'important');
+        } else {
+            el.style.setProperty('right', `${anchor.right}px`, 'important');
+            el.style.setProperty('left', 'auto', 'important');
+        }
+        el.style.setProperty('top', `${anchor.y}px`, 'important');
+    };
+
+    const applyTogglePos = (btn, side, cw, ch) => {
+        const isFS = isFullscreen();
+        const S = getDeviceScale(ch, false, false);
+        const bHeight = isFS ? 38 * (S > 1.0 ? S * 0.5 : 1.0) : 26 * (S > 1.0 ? S * 0.75 : S);
+        const tglWidth = Math.max(bHeight, btn.getBoundingClientRect().width);
+        applyColumnAnchor(btn, side, calcColumnAnchor(side, cw, ch, tglWidth, bHeight, isFS));
+        btn.style.setProperty('margin', '0', 'important');
+    };
+
+    const updateToggleText = (v) => {
+        if (!v || !v.gtUI) return;
+        const colL = getColStyle('l');
+        const colR = getColStyle('r');
+
+        const setHtml = (btn, style, side) => {
+            if (!btn) return;
+            btn.className = `gt-btn-base gt-toggle-btn gt-toggle-${side}`; 
+            if (style >= 3) btn.classList.add('gt-info-mode'); else btn.classList.add('gt-classic-mode');
+            
+            if (style === 1) setHtmlIfChanged(btn, `<span>...</span>`);
+            else if (style === 2) setHtmlIfChanged(btn, side === 'l' ? `<svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h16" stroke-width="2" stroke="currentColor"></path></svg>` : `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="2" fill="currentColor"/><circle cx="12" cy="5" r="2" fill="currentColor"/><circle cx="12" cy="19" r="2" fill="currentColor"/></svg>`);
+            else if (style === 3) setHtmlIfChanged(btn, `<span>${v.playbackRate.toFixed(1)}x</span>`);
+            else if (style === 4) setHtmlIfChanged(btn, `<span>-${formatTime(Math.max(0, v.duration - v.currentTime))}</span>`);
+            else if (style === 5) setHtmlIfChanged(btn, `<span>${formatTime(v.currentTime)} / ${formatTime(v.duration)}</span>`);
+            else if (style === 6) { const d = new Date(); setHtmlIfChanged(btn, `<span>${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}</span>`); }
+        };
+        if (colL > 0) setHtml(getRef(v, 'tglL', '.gt-toggle-l'), colL, 'l');
+        if (colR > 0) setHtml(getRef(v, 'tglR', '.gt-toggle-r'), colR, 'r');
+    };
+
+    // 折叠文本 1 秒定时器改为激活时才启动（无视频页面不注册常驻定时器），幂等
+    let _toggleTextTimer = null;
+    const startToggleTextTimer = () => {
+        if (_toggleTextTimer) return;
+        _toggleTextTimer = setInterval(() => {
+            if (document.hidden) return; // 页面不可见时不空转
+            document.querySelectorAll('video').forEach(v => {
+                if (v.gtUI && v.gtRoot) {
+                    const l = getColStyle('l'), r = getColStyle('r');
+                    if (l >= 4 || r >= 4) updateToggleText(v);
+                }
+            });
+        }, 1000);
+    };
+
+    const makeToggleDraggable = (btn, side, video) => {
+        // 折叠切换只此一处（B9）：操作按钮所属视频（构建时闭包传入），不再用全局 GS.targetV/findDeepVid 猜，
+        // 多视频同页时不会展开/收起错对象；展开状态只影响列布局，图标不变，故只 layoutColumns + wakeUpUI
+        const toggleColumn = () => {
+            const v = video;
+            if (v && v.gtState) {
+                v.gtState['exp' + side.toUpperCase()] = !v.gtState['exp' + side.toUpperCase()];
+                const icon = btn.querySelector('svg') || btn.querySelector('span');
+                if (icon) { icon.classList.remove('gt-pop-anim'); void icon.offsetWidth; icon.classList.add('gt-pop-anim'); }
+                layoutColumns(v.gtRoot, v);
+                wakeUpUI(v.gtRoot, v);
+            }
+        };
+        let isDragging = false, dragHasMoved = false, startX, startY, initLeft, initTop;
+        btn.addEventListener('touchstart', e => {
+            e.stopPropagation(); e.stopImmediatePropagation();
+            isDragging = false; dragHasMoved = false; startX = e.touches[0].clientX; startY = e.touches[0].clientY;
+            initLeft = btn.offsetLeft; initTop = btn.offsetTop;
+        }, {passive: false, capture: true});
+        btn.addEventListener('touchmove', e => {
+            e.stopPropagation(); e.stopImmediatePropagation();
+            if (e.touches.length > 1) return;
+            const dx = e.touches[0].clientX - startX, dy = e.touches[0].clientY - startY;
+            if (Math.abs(dx) > 5 || Math.abs(dy) > 5) { isDragging = true; dragHasMoved = true; }
+            if (isDragging) { e.preventDefault(); btn.style.transform = `translate3d(${dx}px, ${dy}px, 0)`; }
+        }, {passive: false, capture: true});
+        btn.addEventListener('touchend', e => {
+            e.stopPropagation(); e.stopImmediatePropagation();
+            if (isDragging && dragHasMoved) {
+                e.preventDefault(); 
+                const dx = e.changedTouches[0].clientX - startX, dy = e.changedTouches[0].clientY - startY;
+                const uiRect = btn.parentNode.getBoundingClientRect(), bRect = btn.getBoundingClientRect();
+                
+                const isFS = isFullscreen();
+                const edgeGapX = isFS ? 35 : 4;
+                const edgeGapY = isFS ? 5 : 4;
+                
+                let finalX = initLeft + dx, finalY = initTop + dy;
+                const minX = side === 'l' ? edgeGapX : uiRect.width / 2;
+                const maxX = side === 'l' ? uiRect.width / 2 - bRect.width : uiRect.width - bRect.width - edgeGapX;
+                const minY = edgeGapY, maxY = uiRect.height - bRect.height - edgeGapY;
+                
+                finalX = Math.max(minX, Math.min(maxX, finalX)); finalY = Math.max(minY, Math.min(maxY, finalY));
+                
+                // 保存前重读最新存储，只覆盖本 host 本侧，其它标签页改的位置不被旧快照覆盖
+                let posMap = GM_getValue('gt_btn_pos_sites', {}); if (!posMap || typeof posMap !== 'object' || Array.isArray(posMap)) posMap = {};
+                if (!posMap[getTopHost()] || typeof posMap[getTopHost()] !== 'object') posMap[getTopHost()] = {};
+                let pVal = side === 'l' ? (finalX / uiRect.width) : ((uiRect.width - finalX - bRect.width) / uiRect.width);
+                posMap[getTopHost()][side] = [pVal, finalY / uiRect.height];
+                GM_setValue('gt_btn_pos_sites', posMap);
+                _cfgCache.delete('gt_btn_pos_sites'); // 拖动保存后失效缓存，下面 applyTogglePos 立即读到新位置
+                broadcastSavedConfig({ type: 'gt_col_update' }); // 其它 frame 经 GM 监听刷新；不支持时降级广播刷新列布局
+                
+                btn.style.transform = 'none'; 
+                applyTogglePos(btn, side, uiRect.width, uiRect.height);
+                setTimeout(() => { isDragging = false; dragHasMoved = false; }, 50);
+            } else {
+                e.preventDefault();
+                toggleColumn();
+                isDragging = false; dragHasMoved = false;
+            }
+        }, {passive: false, capture: true});
+
+        ['mousedown', 'mouseup', 'pointerdown', 'pointerup', 'contextmenu', 'dblclick'].forEach(evt => {
+            btn.addEventListener(evt, e => { e.stopPropagation(); e.stopImmediatePropagation(); }, { capture: true, passive: false });
+        });
+
+        // 键盘可达（C13）：折叠按钮不走 bindTap，单独补 role/tabindex 与 Enter/Space
+        btn.setAttribute('role', 'button'); btn.tabIndex = 0;
+        btn.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); if (!e.repeat) toggleColumn(); } });
+
+        btn.addEventListener('click', e => {
+            e.stopPropagation(); e.stopImmediatePropagation();
+            if (isDragging || dragHasMoved) { e.preventDefault(); return; }
+            e.preventDefault();
+            toggleColumn();
+        }, {capture: true});
+    };
+
+    GM_registerMenuCommand(i18n.menuCopy, () => {
+        const fsEl = getFullscreenEl() || document.querySelector('.gt-fullscreen-active');
+        if (window.top !== window && !fsEl) return;
+        if (window.top === window && fsEl && fsEl.tagName === 'IFRAME') return;
+
+        let v = GS.targetV || findDeepVid(document);
+        if (!v) { showMsg(i18n.noVideo); return; }
+        let src = v.src; if (!src || src.startsWith('blob:')) { const s = v.querySelector('source'); if (s && s.src) src = s.src; }
+        if (src && !src.startsWith('blob:')) { GM_setClipboard(src); showMsg(i18n.copyVid); } else { GM_setClipboard(window.location.href); showMsg(i18n.copyWeb); }
+    });
+
+    const toggleAdBlockStyles = (enable) => {
+        let styleEl = document.getElementById('gt-adblock-style');
+        if (enable) {
+            if (!styleEl) {
+                styleEl = document.createElement('style');
+                styleEl.id = 'gt-adblock-style';
+                styleEl.textContent = `
+                    /* 第一梯队：具有极高特异性的专用播放器广告类名（全局安全） */
+                    .hl-player-notice, .MacPlayer-notice, 
+                    .myui-player__box .tips, .tips.close-box,
+                    .dplayer-pause-ad, .dplayer-notice, .dplayer-ad, 
+                    .artplayer-plugin-ads, .art-ad, .art-notice, 
+                    .xgplayer-prompt, .xgplayer-tips, .xgplayer-error,
+                    .mui-player-notice, .prism-notice { 
+                        opacity: 0 !important; pointer-events: none !important; position: absolute !important; z-index: -2147483648 !important; 
+                    }
+                    /* 第二梯队：泛用型易误杀的广告属性，严格限制在视频容器作用域内。
+                       收窄原则（B11）：裸 [title*="广告"] 会误伤带广告字样 title 的正常按钮，只保留
+                       关闭广告/精确 title="广告"；ad_box/ad-wrap/video-tips/player-tips 的子串匹配会误中
+                       read_box/read-wrap 等正常类名，改为精确类/id。pause-ad/play-ad/player_ad/
+                       player-notice 等短语特异性足够且为小站暂停广告实测所需，保留子串匹配。 */
+                    .gt-player-root .play-ad, .gt-player-root .pause-ad, .gt-player-root .player-ad, .gt-player-root .ad-box, .gt-player-root .ad-mask, 
+                    .gt-player-root .pause-html, .gt-player-root #pause-html, 
+                    .gt-player-root [class*="pause-html"], .gt-player-root [id*="pause-html"], 
+                    .gt-player-root [class*="pause-ad"], .gt-player-root [id*="pause-ad"], 
+                    .gt-player-root [class*="play-ad"], .gt-player-root [id*="play-ad"], 
+                    .gt-player-root .ad_box, .gt-player-root #ad_box,
+                    .gt-player-root .ad-wrap, .gt-player-root #ad-wrap,
+                    .gt-player-root [class*="player_ad"], .gt-player-root [id*="player_ad"], 
+                    .gt-player-root [class*="player-notice"], .gt-player-root [id*="player-notice"],
+                    .gt-player-root [class*="player_notice"], .gt-player-root [id*="player_notice"],
+                    .gt-player-root [class*="video-notice"], .gt-player-root [class*="video_notice"],
+                    .gt-player-root .video-tips, .gt-player-root .player-tips,
+                    .gt-player-root [id*="player_pause"], .gt-player-root [class*="player_pause"], 
+                    .gt-player-root [title*="关闭广告"], .gt-player-root [title="广告"],
+                    .gt-player-root a[href*="mms0.baidu.com"], .gt-player-root img[src*="mms0.baidu.com"] { 
+                        opacity: 0 !important; pointer-events: none !important; position: absolute !important; z-index: -2147483648 !important; 
+                    }
+                `;
+                const injectSafe = () => {
+                    if (document.head) document.head.appendChild(styleEl);
+                    else if (document.documentElement) document.documentElement.appendChild(styleEl);
+                    else setTimeout(injectSafe, 10);
+                };
+                injectSafe();
+            }
+        } else {
+            if (styleEl) styleEl.remove();
+        }
+    };
+    let hasInjectedAdblock = false;
+

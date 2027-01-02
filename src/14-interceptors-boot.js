@@ -1,0 +1,97 @@
+    let _fsCleanupTimer = null;
+    const startFullscreenCleanupTimer = () => {
+        if (_fsCleanupTimer) return;
+        _fsCleanupTimer = setInterval(() => {
+            if (document.hidden) return; // 页面不可见时不空转
+            if (getFullscreenEl()) return;
+            document.querySelectorAll('.gt-fullscreen-active').forEach(el => { if (el !== GS.activeSimFs && el !== (GS.pseudoFs && GS.pseudoFs.container)) el.classList.remove('gt-fullscreen-active'); });
+        }, 1000);
+    };
+
+    const onPointerIntercept = (e) => {
+        const isEx = isExcludedZone(e);
+        if (isEx) { GS.enforceStateUntil = 0; GS.enforceTarget = null; }
+        // 同一事件只 identify 一次并复用（identify 含 elementsFromPoint/矩形兜底，重复算很贵；其 gtRoot 赋值副作用幂等）
+        let _hitVideo, _hitComputed = false;
+        const getHitVideo = () => { if (!_hitComputed) { _hitComputed = true; const nv = (nativeVideoEl && nativeVideoEl.isConnected) ? nativeVideoEl : null; const h = nv ? null : identify(e); _hitVideo = nv || (h && h.video); } return _hitVideo; };
+
+        if (e.type === 'pointermove' && GS.isTouch && GS.action) {
+            if (GS.action !== 'scroll') {
+                if (e.cancelable) e.preventDefault();
+                e.stopPropagation();
+                e.stopImmediatePropagation();
+            }
+            return;
+        }
+
+        if (e.type === 'dblclick' && !isEx && getHitVideo()) {
+            e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+            return;
+        }
+
+        if (e.type === 'pointerdown' && !isEx) {
+            const nowP = Date.now();
+            const px = e.clientX || 0, py = e.clientY || 0;
+            const isSecondTap = (nowP - GS.lastPtrDownAt < 350) && (Math.abs(px - GS.lastPtrDownX) < 80) && (Math.abs(py - GS.lastPtrDownY) < 80);
+            GS.lastPtrDownAt = nowP; GS.lastPtrDownX = px; GS.lastPtrDownY = py;
+            if (isSecondTap) {
+                const hv = getHitVideo();
+                if (hv && !isControlsZone(e)) { e.stopPropagation(); e.stopImmediatePropagation(); return; }
+            }
+        }
+        if ((e.type === 'pointerdown' || e.type === 'pointerup' || e.type === 'pointercancel') && !isEx) {
+            const hitFs = getHitVideo();
+            if (hitFs && isVideoFullscreen(hitFs) && !isControlsZone(e)) {
+                // 全屏下视频表面的 pointer 事件全部拦掉（不 preventDefault），避免站点/原生控件重复切换暂停
+                e.stopPropagation(); e.stopImmediatePropagation();
+                return;
+            }
+        }
+        if ((e.type === 'pointerup' || e.type === 'pointercancel') && !isEx && Date.now() < GS.blockGestureUntil) {
+            e.stopPropagation(); e.stopImmediatePropagation();
+            return;
+        }
+        if (Date.now() < GS.blockGestureUntil) {
+            if (!isEx) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
+        } else if (e.type === 'click') {
+            if (!isEx && !isControlsZone(e) && Date.now() < GS.tapGuardUntil && GS.tapGuardRoot && (GS.tapGuardRoot === e.target || (GS.tapGuardRoot.contains && GS.tapGuardRoot.contains(e.target)))) {
+                e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
+                return;
+            }
+            const isL = GS.targetV && GS.targetV.gtState && GS.targetV.gtState.isScreenLocked && !isEx && ((!!getFS()) || (GS.targetP && (e.composedPath().includes(GS.targetP) || GS.targetP.contains(e.target))));
+            if (GS.activeSeekSide || isL) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); if (isL && GS.targetP && GS.targetV) wakeUpUI(GS.targetP, GS.targetV); }
+        }
+    };
+
+    // 按需激活：首个视频出现时才注册全局 touch/pointer/click/dblclick 拦截器与常驻定时器，幂等。
+    // 触发路径：boot 初始扫描发现已有视频、MutationObserver 发现 video（含 Shadow 深查）、
+    // 文档级 play/loadedmetadata 捕获、DOMContentLoaded/回前台补扫描。视频已存在但未 play 时
+    // 由初始扫描/observer 覆盖，触摸可用；菜单命令与引导层常驻，无视频时打开设置/复制菜单不依赖激活。
+    const activateGestureLayer = () => {
+        if (gtActivated) return false;
+        gtActivated = true;
+        const pOpt = { passive: false, capture: true };
+        document.addEventListener('touchstart', onStart, pOpt); document.addEventListener('touchmove', onMove, pOpt); document.addEventListener('touchend', onEnd, pOpt); document.addEventListener('touchcancel', onEnd, pOpt);
+        ['pointerdown', 'pointermove', 'pointerup', 'pointercancel', 'click', 'dblclick'].forEach(evt => {
+            document.addEventListener(evt, onPointerIntercept, { capture: true, passive: false });
+        });
+        startToggleTextTimer();
+        startFullscreenCleanupTimer();
+        startScanSafetyNet();
+        return true;
+    };
+
+    // 集中启动顺序：引导层先行（observer+play 捕获），再初始扫描（已有视频立即激活+初始化，
+    // native 判定在此/DOMContentLoaded 时执行而非 document-start 顶层），无视频则保持廉价引导状态
+    const boot = () => {
+        startGuideLayer();
+        if (document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => scanAndInitCore(), { once: true });
+        }
+        document.addEventListener('visibilitychange', () => { if (!document.hidden) scanAndInitCore(); });
+        scanAndInitCore();
+        if (!observerOk && !gtActivated) startScanSafetyNet(); // 无 MutationObserver 环境例外：保留轮询发现暂停插入的视频
+    };
+    boot();
+
+})();

@@ -199,3 +199,37 @@ userscript 必须单文件分发，所以不要运行时拆分，而是**源码�
 3. 设置面板：保存后补发 pb/xmode/ambient/col/margin 全套最终广播；颜色/不透明度/边距 input 按帧合并重渲染与广播（draft 即时更新不丢尾值）；保存/回滚幂等防双绑重复执行；存储形状校验（pbSites/pbHistory/手势/悬浮 map、颜色、透明度、列样式）数据损坏不打不开面板；手势页新增 `lblGesSiteOnly` 五语言键修复误用文案（P1）。
 4. 死代码/重复清理：删除 `isAmbientEnabled`/`fsViaSiteBtn`/`isSimulatingFS`、overlay 死赋值、`side==='l'?0.01:0.01` 无意义三元；`formatTime` 三份合并为一份；gtState 三处构造收敛为 `createVideoState()` 工厂；全屏判断统一 `getFullscreenEl()/isFullscreen()`（含 moz/ms 口径）（P1）。
 5. 小项：toggle 按钮 z-index 2147483648 → 2147483647；时钟/剩余时间文本已由 hj51 的 setHtmlIfChanged 保证值不变不重写；截图改 `canvas.toBlob` 异步编码 + videoWidth=0 防御（P2）。
+
+### 附：hj54 全部剩余优化（阶段 1–4 残项 + 阶段 5 模块化，2027-01-02）
+
+**批次 1（A1–A5 正确性收尾）**
+1. 配置同步根治：新增 `@grant GM_addValueChangeListener`（typeof 守卫，不支持时降级 postMessage 广播）；监听 23 个配置键，变化后失效缓存并增量刷新 CSS 变量/UI；postMessage 只保留草稿预览/方向锁定/强制显示等瞬时动作，消息处理不写存储（P0-2 根治）。
+2. 按需激活引导层：无视频页面不注册 touch/pointer/click 全局拦截器与常驻定时器，MutationObserver/play/loadedmetadata/初始扫描任一发现首个视频时幂等激活；菜单命令常驻；Shadow DOM 深查 + play 捕获兜底（P0-3）。
+3. 启动时序：`nativeVideoEl` 推迟到 DOM 就绪/首个视频出现时判定且可更新；`applyBufferSetting` 改到视频初始化时执行；集中 `boot()` 启动顺序（P0-11）。
+4. 全屏正确性：退出二选一（原生 API 优先、失败才点站点按钮）；只解锁自己锁的方向；伪全屏逐属性登记、异常回滚、退出不覆盖站点新样式；`onStart` 先更新 targetP 再算 isFS；`getValidPlayerRoot` 改取最内层合格匹配（P0-12）。
+5. 续播防御：用户 seek 后立即放弃防御跳回；`checkAndRestore` 一次性标记防重复 interval/监听；历史键新格式 `route|fp|duration` 精确分段匹配，读时兼容并迁移旧键；缩放重算与续播开关解耦（P0-13）。
+
+**批次 2（A6/A7/B9–B12）**
+6. `updateUIState` 拆为 `renderIcons`/`layoutColumns`，`wakeUpUI` 只管显隐计时，全部调用点分类核查（P0-6）。
+7. 氛围灯 draw 瘦身：预览判定 1 秒缓存、按硬件/画布面积分档降 blur 与分辨率（P0-8）。
+8. 重复合并：折叠按钮切换逻辑合一且用所属视频；XMode/列定位抽辅助；onStart 锁屏判断合一；删除 `action==='pan'` 遗留（B9）。
+9. 设置面板：左右列预览顺序修复（预览状态不落盘）；保存前重读合并防多标签覆盖；色板改 DOM API 构建 + 颜色白名单（B10）。
+10. 样式副作用：touch-action 等手势时才加、结束还原站点原值；亮度保留站点原 filter 其余函数；广告拦截泛用选择器收窄（B11）。
+11. 调试日志开关 `gt_debug`（默认关），关键路径 15 处 catch 可观测（B12）。
+
+**批次 3（B8/C13）**
+12. 全局手势状态 49 个字段全量收敛为 GestureSession 对象 `GS`，491 处引用替换、裸引用 grep 清零（B8）。
+13. P2：按钮 role/tabindex/键盘触发、设置面板 Esc 回滚关闭；进度条 fill 与悬浮栏改 transform 过渡；无限动画按显示启停；毛玻璃低端降级；`formatTime` 负数/Infinity 防御；单击延迟注释对齐 380ms；累积 seek 方向反转重置累积量。
+
+**批次 4（阶段 5 源码模块化）**
+14. 仓库建 `src/` 15 个有序片段模块（00-meta … 14-interceptors-boot）+ 无依赖 `build.mjs` 拼装生成单文件产物（支持 `--check`）+ `README.md`；`@downloadURL/@updateURL` 不变。等价验证：构建产物与模块化前 hj54 逐字 diff 零差异，两次构建 sha256 一致，`node --check` 通过。以后改代码改 `src/` 再构建。
+
+**五阶段完成情况**：阶段 1 安全与空转（hj50）、阶段 2 热路径缓存（hj51）、阶段 3 生命周期（hj52）、阶段 4 样式与设置面板（hj53）、阶段 5 源码模块化（hj54），审查报告 P0/P1/P2 清单已全部实施或明确取舍（见下）。
+
+**跳过 / 保留项及原因**
+- buffer/marker/seekMarker 进度过渡未改 transform：1px 边框会被 scaleX 压细、marker 的 left% 与 translateX% 基准不等价，保留原过渡并已注释。
+- 图标按钮未加 `aria-label`：无现成文案来源，只有 role/tabindex，后续可补 i18n 标签。
+- 方向锁 Promise 未决时立即退出全屏的竞态未处理：原有问题、概率低。
+- 续播防御窗口内站点自发 seek 与用户 seek 不可区分：一律放弃防御（宁可不跳回，不与用户打架）。
+- `GM_addValueChangeListener` 需在 Via 上实测：若 Via 暴露函数但跨 frame 不触发，配置同步会变差；不支持时已降级广播，实测后如有问题需调整降级判定。
+- `getValidPlayerRoot` 最内层、touch-action 手势时才加、广告选择器收窄：均为行为变更点，需常用站点实测回归（双击全屏带控件、首帧滑动、暂停广告）。
