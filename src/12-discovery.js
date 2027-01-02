@@ -42,6 +42,7 @@
                 }
                 if (!v.dataset.gtCoreInit) initVideoCore(v);
                 applyResidentTouchStyles(v, v.gtRoot);
+                if (v.gtUI) syncMiniProgressYield(v, true); // hj57：看门狗强制复查迷你条避让
             } catch (e) { gtWarn('watchdog heal', e); }
         });
     };

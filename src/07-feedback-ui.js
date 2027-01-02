@@ -106,6 +106,71 @@
             } catch (e) { gtWarn('hideStaleOverlays', e); }
         });
     };
+    // hj57：迷你进度条避让站点进度条。站点控制栏自带粗进度条时，脚本 gt-mini-progress
+    // 在视频最底部同时显示会形成两条重叠；检测到站点条可见就给迷你条加独立类名隐藏
+    // （只改 opacity，不动用户 gt_pb_display 对应的 --gt-pb-display-w/f 变量语义），
+    // 站点控制栏自动隐藏后移除类名恢复。保守检测：候选须在视频底部区域、宽 > 视频宽 40%、
+    // 高度合理、自身及祖先链实际可见；排除 gt- 元素、音量条、弹幕。检测不确定默认不隐藏。
+    const isVisibleSiteProgressBar = (el, video, vRect) => {
+        if (!el || !el.isConnected || el === video) return false;
+        if (el.closest && el.closest('.gt-ui-layer, .gt-float-bar')) return false;
+        const tag = (el.tagName || '').toLowerCase();
+        if (tag === 'input' && (el.type || '').toLowerCase() !== 'range') return false;
+        const label = `${el.className && el.className.baseVal !== undefined ? el.className.baseVal : (el.className || '')} ${el.id || ''} ${el.getAttribute && (el.getAttribute('aria-label') || '')}`.toLowerCase();
+        if (/(^|[\s_-])gt-/.test(label)) return false;
+        if (/volume|音量|danmaku|danmu|barrage|弹幕/.test(label)) return false;
+        if (el.getAttribute && el.getAttribute('aria-orientation') === 'vertical') return false;
+        const r = el.getBoundingClientRect();
+        if (r.width <= vRect.width * 0.4 || r.width < r.height * 4) return false; // 窄/竖向多为音量条
+        if (r.height < 1 || r.height > Math.min(56, Math.max(24, vRect.height * 0.25))) return false;
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        if (cx < vRect.left || cx > vRect.right) return false;
+        if (cy < vRect.top + vRect.height * 0.55 || cy > vRect.bottom) return false; // 只认视频底部区域
+        if (r.bottom > vRect.bottom + 8) return false;
+        // 自身及祖先链可见性：站点常靠控制栏容器 opacity/display/visibility 自动隐藏，
+        // 只查元素本身会在控制栏已淡出时仍误判可见、迷你条永不恢复
+        let node = el;
+        for (let i = 0; node && node.nodeType === 1 && i < 10; i++, node = node.parentElement) {
+            const cs = getComputedStyle(node);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return false;
+            const op = parseFloat(cs.opacity);
+            if (Number.isFinite(op) && op < 0.05) return false;
+            if (node === video.gtRoot) break;
+        }
+        return true;
+    };
+    const syncMiniProgressYield = (video, force = false) => {
+        try {
+            if (!video || !video.gtUI) return;
+            const bar = getRef(video, 'miniBar', '.gt-mini-progress');
+            if (!bar) return;
+            const now = Date.now();
+            if (!force && video._gtBarSyncAt && now - video._gtBarSyncAt < 700) return; // 节流：updateUIState/timeupdate 高频调用不重复查 DOM
+            video._gtBarSyncAt = now;
+            const root = video.gtRoot;
+            // 原生直链页 root 为 body、无站点进度条：迷你条照常，也不扫全页
+            if (!root || root === document.body || root === document.documentElement || nativeVideoEl === video) {
+                bar.classList.remove('gt-yield-site-bar');
+                return;
+            }
+            const vRect = video.getBoundingClientRect();
+            if (vRect.width < 40 || vRect.height < 40) { bar.classList.remove('gt-yield-site-bar'); return; }
+            // 缓存候选引用：仍可见直接用；断开/失效/已隐藏才重查（站点可能换了进度条节点）
+            let found = null;
+            const cached = video._gtSiteBarEl;
+            if (cached && video._gtSiteBarRoot === root && isVisibleSiteProgressBar(cached, video, vRect)) {
+                found = cached;
+            } else {
+                const cands = root.querySelectorAll('input[type="range"], [role="slider"], [class*="progress" i], [class*="seek" i], [class*="scrub" i]');
+                for (let i = 0; i < cands.length && i < 200; i++) {
+                    if (isVisibleSiteProgressBar(cands[i], video, vRect)) { found = cands[i]; break; }
+                }
+                video._gtSiteBarEl = found;
+                video._gtSiteBarRoot = root;
+            }
+            bar.classList.toggle('gt-yield-site-bar', !!found);
+        } catch (e) { gtWarn('syncMiniProgressYield', e); }
+    };
     // 手势结束时统一收尾脚本浮层：seek marker 立即隐藏；toast 不立即隐藏（让其正常计时），
     // 但若定时器丢失则按剩余时长重新武装，保证一定会消失。
     const settleGestureOverlays = (video) => {
@@ -251,6 +316,7 @@
             if (document.hidden) return; // 页面不可见时不空转
             document.querySelectorAll('video').forEach(v => {
                 if (v.gtUI && v.gtRoot) {
+                    syncMiniProgressYield(v); // hj57：1 秒级复查站点进度条显隐（暂停时 timeupdate 不触发也靠这里恢复）
                     const l = getColStyle('l'), r = getColStyle('r');
                     if (l >= 4 || r >= 4) updateToggleText(v);
                 }

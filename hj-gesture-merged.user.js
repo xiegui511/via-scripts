@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj56
+// @version      72.12-hj57
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -1125,6 +1125,71 @@
             } catch (e) { gtWarn('hideStaleOverlays', e); }
         });
     };
+    // hj57：迷你进度条避让站点进度条。站点控制栏自带粗进度条时，脚本 gt-mini-progress
+    // 在视频最底部同时显示会形成两条重叠；检测到站点条可见就给迷你条加独立类名隐藏
+    // （只改 opacity，不动用户 gt_pb_display 对应的 --gt-pb-display-w/f 变量语义），
+    // 站点控制栏自动隐藏后移除类名恢复。保守检测：候选须在视频底部区域、宽 > 视频宽 40%、
+    // 高度合理、自身及祖先链实际可见；排除 gt- 元素、音量条、弹幕。检测不确定默认不隐藏。
+    const isVisibleSiteProgressBar = (el, video, vRect) => {
+        if (!el || !el.isConnected || el === video) return false;
+        if (el.closest && el.closest('.gt-ui-layer, .gt-float-bar')) return false;
+        const tag = (el.tagName || '').toLowerCase();
+        if (tag === 'input' && (el.type || '').toLowerCase() !== 'range') return false;
+        const label = `${el.className && el.className.baseVal !== undefined ? el.className.baseVal : (el.className || '')} ${el.id || ''} ${el.getAttribute && (el.getAttribute('aria-label') || '')}`.toLowerCase();
+        if (/(^|[\s_-])gt-/.test(label)) return false;
+        if (/volume|音量|danmaku|danmu|barrage|弹幕/.test(label)) return false;
+        if (el.getAttribute && el.getAttribute('aria-orientation') === 'vertical') return false;
+        const r = el.getBoundingClientRect();
+        if (r.width <= vRect.width * 0.4 || r.width < r.height * 4) return false; // 窄/竖向多为音量条
+        if (r.height < 1 || r.height > Math.min(56, Math.max(24, vRect.height * 0.25))) return false;
+        const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+        if (cx < vRect.left || cx > vRect.right) return false;
+        if (cy < vRect.top + vRect.height * 0.55 || cy > vRect.bottom) return false; // 只认视频底部区域
+        if (r.bottom > vRect.bottom + 8) return false;
+        // 自身及祖先链可见性：站点常靠控制栏容器 opacity/display/visibility 自动隐藏，
+        // 只查元素本身会在控制栏已淡出时仍误判可见、迷你条永不恢复
+        let node = el;
+        for (let i = 0; node && node.nodeType === 1 && i < 10; i++, node = node.parentElement) {
+            const cs = getComputedStyle(node);
+            if (cs.display === 'none' || cs.visibility === 'hidden' || cs.visibility === 'collapse') return false;
+            const op = parseFloat(cs.opacity);
+            if (Number.isFinite(op) && op < 0.05) return false;
+            if (node === video.gtRoot) break;
+        }
+        return true;
+    };
+    const syncMiniProgressYield = (video, force = false) => {
+        try {
+            if (!video || !video.gtUI) return;
+            const bar = getRef(video, 'miniBar', '.gt-mini-progress');
+            if (!bar) return;
+            const now = Date.now();
+            if (!force && video._gtBarSyncAt && now - video._gtBarSyncAt < 700) return; // 节流：updateUIState/timeupdate 高频调用不重复查 DOM
+            video._gtBarSyncAt = now;
+            const root = video.gtRoot;
+            // 原生直链页 root 为 body、无站点进度条：迷你条照常，也不扫全页
+            if (!root || root === document.body || root === document.documentElement || nativeVideoEl === video) {
+                bar.classList.remove('gt-yield-site-bar');
+                return;
+            }
+            const vRect = video.getBoundingClientRect();
+            if (vRect.width < 40 || vRect.height < 40) { bar.classList.remove('gt-yield-site-bar'); return; }
+            // 缓存候选引用：仍可见直接用；断开/失效/已隐藏才重查（站点可能换了进度条节点）
+            let found = null;
+            const cached = video._gtSiteBarEl;
+            if (cached && video._gtSiteBarRoot === root && isVisibleSiteProgressBar(cached, video, vRect)) {
+                found = cached;
+            } else {
+                const cands = root.querySelectorAll('input[type="range"], [role="slider"], [class*="progress" i], [class*="seek" i], [class*="scrub" i]');
+                for (let i = 0; i < cands.length && i < 200; i++) {
+                    if (isVisibleSiteProgressBar(cands[i], video, vRect)) { found = cands[i]; break; }
+                }
+                video._gtSiteBarEl = found;
+                video._gtSiteBarRoot = root;
+            }
+            bar.classList.toggle('gt-yield-site-bar', !!found);
+        } catch (e) { gtWarn('syncMiniProgressYield', e); }
+    };
     // 手势结束时统一收尾脚本浮层：seek marker 立即隐藏；toast 不立即隐藏（让其正常计时），
     // 但若定时器丢失则按剩余时长重新武装，保证一定会消失。
     const settleGestureOverlays = (video) => {
@@ -1270,6 +1335,7 @@
             if (document.hidden) return; // 页面不可见时不空转
             document.querySelectorAll('video').forEach(v => {
                 if (v.gtUI && v.gtRoot) {
+                    syncMiniProgressYield(v); // hj57：1 秒级复查站点进度条显隐（暂停时 timeupdate 不触发也靠这里恢复）
                     const l = getColStyle('l'), r = getColStyle('r');
                     if (l >= 4 || r >= 4) updateToggleText(v);
                 }
@@ -1978,6 +2044,9 @@
         .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-seek-marker { position: absolute; top: -1px; width: 2px; height: calc(100% + 2px); background: #fff !important; z-index: 25; pointer-events: none; box-shadow: 0 0 6px #fff !important; transition: left 0.1s, opacity 0.2s; }
 
         :fullscreen .gt-ui-layer.gt-ui-layer .gt-mini-progress, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-mini-progress { height: 3px !important; display: var(--gt-pb-display-f, block) !important; }
+        /* hj57：站点自带进度条可见时迷你条避让隐藏（独立类名，只压 opacity，
+           不改 --gt-pb-display-w/f 用户设置语义；全屏/伪全屏同一规则） */
+        .gt-ui-layer.gt-ui-layer .gt-mini-progress.gt-yield-site-bar { opacity: 0 !important; }
         
         .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2147483645; background: rgba(0,0,0,0); touch-action: none; display: none; pointer-events: auto; }
         :fullscreen .gt-ui-layer.gt-ui-layer .gt-lock-shield, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; }
@@ -2526,6 +2595,7 @@
     // 全量刷新组合：配置变更/全屏同步/触摸开始等状态可能多处变化时用；只改图标或只改布局的调用点直接调单项
     const updateUIState = (root, video) => {
         if (!video || !video.gtUI) return;
+        syncMiniProgressYield(video); // hj57：迷你条避让站点进度条（内部 700ms 节流，wakeUpUI 经此覆盖）
         const btns = collectUiButtons(video);
         renderIcons(root, video, btns);
         layoutColumns(root, video, btns);
@@ -2768,7 +2838,7 @@
         }
         // 节点引用缓存随 UI 构建刷新（重建时整体覆盖，toast/HUD 等懒创建节点由各自逻辑补入）
         video.gtRefs = {};
-        [['fill', '.gt-mini-progress .gt-fill'], ['buffer', '.gt-mini-progress .gt-buffer'], ['markerA', '.gt-mini-progress .gt-ab-marker-a'], ['markerB', '.gt-mini-progress .gt-ab-marker-b'], ['seekMarker', '.gt-seek-marker'], ['shield', '.gt-lock-shield'], ['tglL', '.gt-toggle-l'], ['tglR', '.gt-toggle-r']].forEach(([k, sel]) => { const el = uiLayer.querySelector(sel); if (el) video.gtRefs[k] = el; });
+        [['miniBar', '.gt-mini-progress'], ['fill', '.gt-mini-progress .gt-fill'], ['buffer', '.gt-mini-progress .gt-buffer'], ['markerA', '.gt-mini-progress .gt-ab-marker-a'], ['markerB', '.gt-mini-progress .gt-ab-marker-b'], ['seekMarker', '.gt-seek-marker'], ['shield', '.gt-lock-shield'], ['tglL', '.gt-toggle-l'], ['tglR', '.gt-toggle-r']].forEach(([k, sel]) => { const el = uiLayer.querySelector(sel); if (el) video.gtRefs[k] = el; });
         ['gt-lock-btn', 'gt-mode-btn', 'gt-rotate-btn', 'gt-reset-speed-btn', 'gt-reset-zoom-btn', 'gt-seek-mode-btn', 'gt-seek-val-btn', 'gt-fit-btn', 'gt-shot-btn', 'gt-copy-btn', 'gt-pip-btn', 'gt-ab-btn', 'gt-abc-btn', 'gt-xmode-btn'].forEach(cls => { const el = uiLayer.querySelector('.' + cls); if (el) video.gtRefs[cls] = el; });
         return uiLayer;
     };
@@ -3228,6 +3298,7 @@
             }
 
             updateBufferVisual();
+            syncMiniProgressYield(video); // hj57：播放中复查站点进度条显隐（内部 700ms 节流）
 
             const cL = getColStyle('l');
             const cR = getColStyle('r');
@@ -3291,6 +3362,7 @@
                 }
                 if (!v.dataset.gtCoreInit) initVideoCore(v);
                 applyResidentTouchStyles(v, v.gtRoot);
+                if (v.gtUI) syncMiniProgressYield(v, true); // hj57：看门狗强制复查迷你条避让
             } catch (e) { gtWarn('watchdog heal', e); }
         });
     };

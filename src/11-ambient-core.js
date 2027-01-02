@@ -420,6 +420,7 @@
             }
 
             updateBufferVisual();
+            syncMiniProgressYield(video); // hj57：播放中复查站点进度条显隐（内部 700ms 节流）
 
             const cL = getColStyle('l');
             const cR = getColStyle('r');

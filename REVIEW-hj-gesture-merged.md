@@ -261,3 +261,13 @@ userscript 必须单文件分发，所以不要运行时拆分，而是**源码�
 2. **脚本浮层兜底隐藏**：toast/seek-msg/rate-hud 记录显示时间戳，1 秒定时器 + 5 秒看门狗强制隐藏超时浮层（toast >2s、seek-msg >1.5s、rate-hud 非触摸 >1.5s）；onEnd/touchcancel 一律隐藏 seek marker，toast 定时器丢失时重新武装。
 3. **站点 HUD 兜底清理**：手势结束 1.2s 后无触摸时，在播放器根内找纯「时间 / 时间」文本、位于视频区域内的最深层可见非 gt- 元素，临时 opacity:0 并记录原值，下次 touchstart 恢复；只碰纯时间文本，不碰进度条/控件/弹幕。
 4. **折叠按钮重叠修复**：信息模式只显示文本（清残留 svg、CSS 隐藏 svg），宽度 max-content 自适应，span 防站点绝对定位。
+
+---
+
+## 附：hj57 迷你进度条避让站点进度条（用户反馈「两条进度条重叠」）
+
+站点控制栏自带粗红白进度条时，脚本 `gt-mini-progress`（2px 粉红 fill + 白色 buffer）在视频最底部同时显示，形成两条重叠。
+
+1. **保守检测**（`src/07` `syncMiniProgressYield`）：在播放器根内查 `input[type=range]`、`[role=slider]`、`[class*=progress/seek/scrub i]`；候选须位于视频底部区域（中心在视频下 45% 内）、宽 > 视频宽 40%、宽高比 ≥4、高度 1–56px 且不超视频高 25%；自身及祖先链（至播放器根）`display/visibility/opacity` 实际可见——站点靠控制栏容器淡出自动隐藏时能正确判为不可见。排除 `gt-` 元素、音量条（volume/音量/竖向/窄）、弹幕（danmaku/danmu/barrage）。检测不确定默认不隐藏。
+2. **隐藏/恢复**：站点条可见时给迷你条加独立类名 `gt-yield-site-bar`（CSS 只压 `opacity:0`，不改 `--gt-pb-display-w/f` 用户设置语义，带原有 0.3s 过渡）；站点控制栏隐藏后移除类名恢复。全屏/伪全屏同一规则；原生直链页（root 为 body）不扫全页、迷你条照常。
+3. **检测时机与性能**：`updateUIState`（`wakeUpUI` 经此覆盖）、`timeupdate`、1 秒定时器（暂停时恢复靠它）、5 秒看门狗强制复查；内部 700ms 节流，缓存候选元素引用，断开/失效/已隐藏才重查（候选上限 200）。
