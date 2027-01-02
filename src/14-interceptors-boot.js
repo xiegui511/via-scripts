@@ -44,27 +44,27 @@
                 if (hv && !isControlsZone(e)) { e.stopPropagation(); e.stopImmediatePropagation(); return; }
             }
         }
-        if ((e.type === 'pointerdown' || e.type === 'pointerup' || e.type === 'pointercancel') && !isEx) {
+        if (e.type === 'pointerdown' && !isEx) {
             const hitFs = getHitVideo();
             if (hitFs && isVideoFullscreen(hitFs) && !isControlsZone(e)) {
-                // 全屏下视频表面的 pointer 事件全部拦掉（不 preventDefault），避免站点/原生控件重复切换暂停
+                // 全屏下视频表面的 pointerdown 拦掉（不 preventDefault），避免站点/原生控件重复切换暂停。
+                // hj56：pointerup/pointercancel 一律放行——站点 scrub HUD 靠松手事件隐藏，吞掉会常显。
                 e.stopPropagation(); e.stopImmediatePropagation();
                 return;
             }
         }
-        if ((e.type === 'pointerup' || e.type === 'pointercancel') && !isEx && Date.now() < GS.blockGestureUntil) {
-            e.stopPropagation(); e.stopImmediatePropagation();
-            return;
-        }
-        if (Date.now() < GS.blockGestureUntil) {
+        // hj56：blockGestureUntil 只拦 click/dblclick 的重复触发，不拦 pointerup/pointercancel/touchend 的站点收尾
+        if ((e.type === 'click' || e.type === 'dblclick') && Date.now() < GS.blockGestureUntil) {
             if (!isEx) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
         } else if (e.type === 'click') {
-            if (!isEx && !isControlsZone(e) && Date.now() < GS.tapGuardUntil && GS.tapGuardRoot && (GS.tapGuardRoot === e.target || (GS.tapGuardRoot.contains && GS.tapGuardRoot.contains(e.target)))) {
+            // hj56：tapGuard 只拦落在脚本 UI 层内的 click；视频面 click 放行给站点（隐藏 HUD/点按切换），
+            // 单击补切有 380ms unchanged 检查防双切，不靠吞 click
+            if (!isEx && !isControlsZone(e) && Date.now() < GS.tapGuardUntil && e.target && e.target.closest && e.target.closest('.gt-ui-layer, .gt-float-bar')) {
                 e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
                 return;
             }
             const isL = GS.targetV && GS.targetV.gtState && GS.targetV.gtState.isScreenLocked && !isEx && ((!!getFS()) || (GS.targetP && (e.composedPath().includes(GS.targetP) || GS.targetP.contains(e.target))));
-            if (GS.activeSeekSide || isL) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); if (isL && GS.targetP && GS.targetV) wakeUpUI(GS.targetP, GS.targetV); }
+            if (isL) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); if (GS.targetP && GS.targetV) wakeUpUI(GS.targetP, GS.targetV); } // hj56：activeSeekSide 不再拦 click，站点 HUD 需要 click/松手收尾
         }
     };
 

@@ -33,6 +33,11 @@
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn svg { width: calc(var(--gt-scale, 1) * 15px); height: calc(var(--gt-scale, 1) * 15px); }
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { font-size: calc(var(--gt-scale, 1) * 11px); font-weight: 800; font-family: system-ui; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap !important; padding: 0 !important; }
         .gt-ui-layer.gt-ui-layer .gt-info-mode { background: transparent !important; color: #fff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.8); border: none !important; }
+        /* hj56：折叠按钮信息模式防重叠——宽度随文本自适应，span 不被站点 CSS 绝对定位，svg 不与文本叠 */
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn { width: max-content !important; max-width: 40vw; overflow: visible; }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { position: static !important; flex: none; }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn svg { flex: none; }
+        .gt-ui-layer.gt-ui-layer .gt-info-mode svg { display: none !important; }
         .gt-ui-layer.gt-ui-layer .gt-classic-mode { background: transparent !important; color: #fff !important; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); border: none !important; }
         
         .gt-ui-layer.gt-ui-layer:not(.gt-ui-visible) .gt-classic-mode { opacity: 0 !important; pointer-events: none !important; }

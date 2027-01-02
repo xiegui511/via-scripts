@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj55
+// @version      72.12-hj56
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -1055,6 +1055,7 @@
             t.style.padding = `${4 * activeS}px ${10 * activeS}px`; t.style.borderRadius = `${4 * activeS}px`; t.style.fontSize = `${14 * activeS}px`; t.style.textShadow = `0 0 ${2 * activeS}px #000`;
         }
         t.innerText = txt; t.classList.add('show');
+        t._gtShownAt = Date.now(); t._gtDuration = duration; // hj56：看门狗兜底隐藏的时间戳
         if (t.gtTimer) clearTimeout(t.gtTimer); t.gtTimer = setTimeout(() => t.classList.remove('show'), duration);
     };
 
@@ -1087,7 +1088,7 @@
         // 阻尼跟随位移：随上滑进度轻柔上提，锁定后定格在 -8px
         const lift = locked ? -8 : -(progress * 6);
         hud.style.transform = `translate(-50%, ${lift.toFixed(1)}px)`;
-        hud.classList.add('show');
+        hud.classList.add('show'); hud._gtShownAt = Date.now(); // hj56：看门狗兜底隐藏
     };
 
     const hideRateHud = (video) => {
@@ -1099,6 +1100,100 @@
             hud.dataset.locked = '0';
             hud.style.transform = 'translate(-50%, 0)';
         }
+    };
+
+    // hj56：脚本自身浮层兜底隐藏。show 类若因定时器被站点清理/异常而卡住，
+    // 看门狗按显示时间戳强制移除：toast 超过 max(2s, 应有时长+0.5s)、seek-msg 超 1.5s、
+    // rate-hud 非触摸中且超 1.5s。正常路径仍由各自定时器/onEnd 隐藏，这里只兜底。
+    const hideStaleOverlays = () => {
+        const now = Date.now();
+        const checkToast = (t) => { if (t && t.classList.contains('show') && t._gtShownAt && now - t._gtShownAt > Math.max(2000, (t._gtDuration || 800) + 500)) t.classList.remove('show'); };
+        checkToast(document.getElementById('gt-toast-global'));
+        document.querySelectorAll('video').forEach(v => {
+            try {
+                if (!v.gtUI) return;
+                checkToast(getRef(v, 'toast', '.gt-toast'));
+                const sm = v.gtUI.querySelector('.gt-seek-msg');
+                if (sm && sm.classList.contains('show') && sm._gtShownAt && now - sm._gtShownAt > 1500) {
+                    sm.classList.remove('show');
+                    if (GS.activeSeekSide && !GS.isTouch) { GS.activeSeekSide = null; GS.seekAccumulator = 0; }
+                }
+                const hud = getRef(v, 'rateHud', '.gt-rate-hud');
+                if (hud && hud.classList.contains('show') && !GS.isTouch && hud._gtShownAt && now - hud._gtShownAt > 1500) hideRateHud(v);
+                const marker = getRef(v, 'seekMarker', '.gt-seek-marker');
+                if (marker && !GS.isTouch && marker.style.opacity === '1') marker.style.opacity = '0';
+            } catch (e) { gtWarn('hideStaleOverlays', e); }
+        });
+    };
+    // 手势结束时统一收尾脚本浮层：seek marker 立即隐藏；toast 不立即隐藏（让其正常计时），
+    // 但若定时器丢失则按剩余时长重新武装，保证一定会消失。
+    const settleGestureOverlays = (video) => {
+        try {
+            if (!video || !video.gtUI) return;
+            const marker = getRef(video, 'seekMarker', '.gt-seek-marker');
+            if (marker) marker.style.opacity = '0';
+            const t = getRef(video, 'toast', '.gt-toast');
+            if (t && t.classList.contains('show') && !t.gtTimer) {
+                const remain = Math.max(0, (t._gtDuration || 800) - (Date.now() - (t._gtShownAt || Date.now())));
+                t.gtTimer = setTimeout(() => t.classList.remove('show'), remain);
+            }
+        } catch (e) { gtWarn('settleGestureOverlays', e); }
+    };
+
+    // hj56：站点 scrub HUD 兜底清理。截图中居中大黑框「33:26 / 52:44」是站点播放器自己的
+    // seek HUD（脚本 toast 在 top:10% 小字、seek-msg 只显 ±秒数），站点靠松手事件隐藏它；
+    // 手势拦截吞掉 touchend/pointerup/click 时它会一直挂着。已优先放行真实松手事件（见 13/14），
+    // 这里再兜底：手势结束 1.2s 后无触摸时，在播放器根内找纯「时间 / 时间」文本的可见非 gt- 元素
+    // （限定在视频矩形内、尺寸像 HUD、取最深层），临时 opacity:0 并记录原值，下次 touchstart 恢复。
+    // 保守原则：只碰纯时间文本，不碰进度条/控件栏/弹幕；找不到就不做。
+    const restoreSiteHud = (video) => {
+        if (!video || !video._gtHiddenSiteHuds) return;
+        video._gtHiddenSiteHuds.forEach(rec => {
+            try {
+                if (rec.opacity) rec.el.style.setProperty('opacity', rec.opacity, rec.priority || '');
+                else rec.el.style.removeProperty('opacity');
+            } catch (e) {}
+        });
+        video._gtHiddenSiteHuds = null;
+    };
+    const scheduleSiteHudCleanup = (video, root) => {
+        if (!video) return;
+        if (video._gtSiteHudTimer) clearTimeout(video._gtSiteHudTimer);
+        video._gtSiteHudTimer = setTimeout(() => {
+            video._gtSiteHudTimer = null;
+            try {
+                if (GS.isTouch || !video.isConnected) return; // 触摸中不清理，站点 HUD 本就该显示
+                const scope = (root && root.isConnected) ? root : (video.gtRoot && video.gtRoot.isConnected ? video.gtRoot : video.parentElement);
+                if (!scope || !scope.querySelectorAll) return;
+                const vRect = video.getBoundingClientRect();
+                if (vRect.width < 50 || vRect.height < 50) return;
+                const timeRe = /^\d{1,2}:\d{2}(?::\d{2})?\s*\/\s*\d{1,2}:\d{2}(?::\d{2})?$/;
+                const hidden = video._gtHiddenSiteHuds || (video._gtHiddenSiteHuds = []);
+                const els = scope.querySelectorAll('*');
+                const limit = Math.min(els.length, 1200);
+                for (let i = 0; i < limit; i++) {
+                    const el = els[i];
+                    if (!el.classList || el.closest('.gt-ui-layer, .gt-float-bar')) continue;
+                    if ([...el.classList].some(c => c.startsWith('gt-'))) continue;
+                    const txt = (el.textContent || '').trim();
+                    if (!timeRe.test(txt)) continue;
+                    // 只取最深层：子元素文本同样匹配时跳过父层，避免整块容器被隐藏
+                    let childMatch = false;
+                    for (const ch of el.children) { if (timeRe.test((ch.textContent || '').trim())) { childMatch = true; break; } }
+                    if (childMatch) continue;
+                    const r = el.getBoundingClientRect();
+                    if (r.width < 60 || r.width > vRect.width * 0.85 || r.height < 18 || r.height > vRect.height * 0.35) continue;
+                    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+                    if (cx < vRect.left || cx > vRect.right || cy < vRect.top || cy > vRect.bottom) continue; // 必须落在视频区域内
+                    const cs = window.getComputedStyle(el);
+                    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+                    if (hidden.some(rec => rec.el === el)) continue;
+                    hidden.push({ el, opacity: el.style.getPropertyValue('opacity'), priority: el.style.getPropertyPriority('opacity') });
+                    el.style.setProperty('opacity', '0', 'important');
+                }
+                if (!hidden.length) video._gtHiddenSiteHuds = null;
+            } catch (e) { gtWarn('siteHudCleanup', e); }
+        }, 1200);
     };
 
     // 左右列锚点计算只此一处（B9）：按站点保存的比例位置 + 边缘间隙钳制出折叠按钮的 x/right/y；
@@ -1158,6 +1253,9 @@
             else if (style === 4) setHtmlIfChanged(btn, `<span>-${formatTime(Math.max(0, v.duration - v.currentTime))}</span>`);
             else if (style === 5) setHtmlIfChanged(btn, `<span>${formatTime(v.currentTime)} / ${formatTime(v.duration)}</span>`);
             else if (style === 6) { const d = new Date(); setHtmlIfChanged(btn, `<span>${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}</span>`); }
+            // hj56：信息模式只显示文本。setHtmlIfChanged 缓存与 className 重置叠加时旧 svg 可能残留，
+            // 与「1.0x」文本叠在一起（截图左侧）；强制清掉 svg 子节点，只留一个 span
+            if (style >= 3) btn.querySelectorAll('svg').forEach(s => s.remove());
         };
         if (colL > 0) setHtml(getRef(v, 'tglL', '.gt-toggle-l'), colL, 'l');
         if (colR > 0) setHtml(getRef(v, 'tglR', '.gt-toggle-r'), colR, 'r');
@@ -1168,6 +1266,7 @@
     const startToggleTextTimer = () => {
         if (_toggleTextTimer) return;
         _toggleTextTimer = setInterval(() => {
+            hideStaleOverlays(); // hj56：1 秒级浮层兜底（toast/seek-msg/rate-hud 卡住强制隐藏）
             if (document.hidden) return; // 页面不可见时不空转
             document.querySelectorAll('video').forEach(v => {
                 if (v.gtUI && v.gtRoot) {
@@ -1903,6 +2002,11 @@
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn svg { width: calc(var(--gt-scale, 1) * 15px); height: calc(var(--gt-scale, 1) * 15px); }
         .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { font-size: calc(var(--gt-scale, 1) * 11px); font-weight: 800; font-family: system-ui; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap !important; padding: 0 !important; }
         .gt-ui-layer.gt-ui-layer .gt-info-mode { background: transparent !important; color: #fff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.8); border: none !important; }
+        /* hj56：折叠按钮信息模式防重叠——宽度随文本自适应，span 不被站点 CSS 绝对定位，svg 不与文本叠 */
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn { width: max-content !important; max-width: 40vw; overflow: visible; }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { position: static !important; flex: none; }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn svg { flex: none; }
+        .gt-ui-layer.gt-ui-layer .gt-info-mode svg { display: none !important; }
         .gt-ui-layer.gt-ui-layer .gt-classic-mode { background: transparent !important; color: #fff !important; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); border: none !important; }
         
         .gt-ui-layer.gt-ui-layer:not(.gt-ui-visible) .gt-classic-mode { opacity: 0 !important; pointer-events: none !important; }
@@ -3166,6 +3270,7 @@
     // 自愈看门狗（hj55）：安全网周期检查已注册视频，UI/悬浮栏被站点移除、状态丢失时重建，
     // destroy 后仍在页面的视频重新初始化；每视频独立 try，单个异常不连累其余
     const gtWatchdog = () => {
+        try { hideStaleOverlays(); } catch (e) { gtWarn('watchdog overlays', e); } // hj56 浮层兜底隐藏
         try { cleanupDisconnectedVideos(); } catch (e) { gtWarn('watchdog cleanup', e); }
         scanAndInitCore();
         gtVideoRegistry.forEach(v => {
@@ -3368,7 +3473,7 @@
             textNode.innerText = (dir === 'left' ? '-' : '+') + (seekMode === 'sec' ? GS.seekAccumulator : Math.round(GS.seekAccumulator * fpsMode)) + (seekMode === 'sec' ? '' : i18n.frameUnit);
         }
 
-        t.classList.add('show'); clearTimeout(GS.seekSessionTimer);
+        t.classList.add('show'); t._gtShownAt = Date.now(); clearTimeout(GS.seekSessionTimer); // hj56 时间戳供看门狗兜底
         
         GS.seekSessionTimer = setTimeout(() => { 
             t.classList.remove('show'); 
@@ -3414,6 +3519,7 @@
             GS.targetV = hit.video;
             GS.targetP = hit.root || GS.targetV.gtRoot;
         }
+        restoreSiteHud(GS.targetV); // hj56：上次兜底隐藏的站点 HUD 在新触摸时恢复，站点可正常再显示/隐藏
         const isFS = !!getFS() || (GS.targetP && GS.targetP.classList && GS.targetP.classList.contains('gt-fullscreen-active')) || !!(GS.pseudoFs && GS.pseudoFs.container === GS.targetP);
 
         // 手势样式在触摸开始时才加（B11），onEnd 无缩放时移除；setupPlayer 换根后下方再补加一次到新根
@@ -3763,16 +3869,18 @@
         };
 
         if (now < GS.blockGestureUntil && !isEx) {
-            e.stopPropagation(); e.stopImmediatePropagation();
-            if (e.cancelable) e.preventDefault();
+            // hj56：屏蔽期只拦 click/dblclick 的重复触发（见 14），touchend/touchcancel 必须放行给站点，
+            // 否则站点 scrub HUD（居中「当前/总时长」大黑框）收不到松手事件会一直挂着不消失
             GS.isTouch = false;
+            settleGestureOverlays(GS.targetV);
+            scheduleSiteHudCleanup(GS.targetV, GS.targetP);
             cleanupGestureStyles();
             return;
         }
 
         if (GS.targetV && GS.targetV.gtState && GS.targetV.gtState.isScreenLocked) {
             if (!isEx && (!!getFS() || (GS.targetP && (e.composedPath().includes(GS.targetP) || GS.targetP.contains(e.target))))) { e.stopPropagation(); e.stopImmediatePropagation(); }
-            GS.isTouch = false; cleanupGestureStyles(); return;
+            GS.isTouch = false; settleGestureOverlays(GS.targetV); scheduleSiteHudCleanup(GS.targetV, GS.targetP); cleanupGestureStyles(); return;
         }
         if (!GS.isTouch) { cleanupGestureStyles(); return; }
         flushGestureVisual(); // 补写 pinch/倍速最后一帧，避免松手时尾值丢失（倍速锁定/恢复在下面收尾）
@@ -3824,9 +3932,10 @@
 
                 clearTimeout(GS.singleTapTimer);
                 if (actGes.tapPause) {
-                    // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，380ms 后状态没变才由脚本切
-                    if (e.cancelable) e.preventDefault();
-                    try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
+                    // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，380ms 后状态没变才由脚本切。
+                    // hj56：touchend 不再 stopPropagation/preventDefault——吞掉松手会让站点 HUD 不隐藏、
+                    // 也让站点自己的点按处理失效；站点若已切换，380ms 的 unchanged 检查会放弃补切，不会双切。
+                    // tapGuard 只保留给脚本按钮区的 click 防护（14 中已收窄，不再拦视频面 click）。
                     GS.tapGuardUntil = now + 600; GS.tapGuardRoot = pRef || vRef;
 
                     GS.singleTapTimer = setTimeout(() => {
@@ -3853,6 +3962,8 @@
             GS.blockGestureUntil = now + 500; 
         }
 
+        settleGestureOverlays(GS.targetV); // hj56：seek marker 立即隐藏，toast 正常计时消失
+        scheduleSiteHudCleanup(GS.targetV, GS.targetP); // hj56：站点 HUD 1.2s 后兜底清理
         cleanupGestureStyles();
         GS.isTouch = false; GS.targetV = null; GS.action = null;
     };
@@ -3905,27 +4016,27 @@
                 if (hv && !isControlsZone(e)) { e.stopPropagation(); e.stopImmediatePropagation(); return; }
             }
         }
-        if ((e.type === 'pointerdown' || e.type === 'pointerup' || e.type === 'pointercancel') && !isEx) {
+        if (e.type === 'pointerdown' && !isEx) {
             const hitFs = getHitVideo();
             if (hitFs && isVideoFullscreen(hitFs) && !isControlsZone(e)) {
-                // 全屏下视频表面的 pointer 事件全部拦掉（不 preventDefault），避免站点/原生控件重复切换暂停
+                // 全屏下视频表面的 pointerdown 拦掉（不 preventDefault），避免站点/原生控件重复切换暂停。
+                // hj56：pointerup/pointercancel 一律放行——站点 scrub HUD 靠松手事件隐藏，吞掉会常显。
                 e.stopPropagation(); e.stopImmediatePropagation();
                 return;
             }
         }
-        if ((e.type === 'pointerup' || e.type === 'pointercancel') && !isEx && Date.now() < GS.blockGestureUntil) {
-            e.stopPropagation(); e.stopImmediatePropagation();
-            return;
-        }
-        if (Date.now() < GS.blockGestureUntil) {
+        // hj56：blockGestureUntil 只拦 click/dblclick 的重复触发，不拦 pointerup/pointercancel/touchend 的站点收尾
+        if ((e.type === 'click' || e.type === 'dblclick') && Date.now() < GS.blockGestureUntil) {
             if (!isEx) { e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation(); }
         } else if (e.type === 'click') {
-            if (!isEx && !isControlsZone(e) && Date.now() < GS.tapGuardUntil && GS.tapGuardRoot && (GS.tapGuardRoot === e.target || (GS.tapGuardRoot.contains && GS.tapGuardRoot.contains(e.target)))) {
+            // hj56：tapGuard 只拦落在脚本 UI 层内的 click；视频面 click 放行给站点（隐藏 HUD/点按切换），
+            // 单击补切有 380ms unchanged 检查防双切，不靠吞 click
+            if (!isEx && !isControlsZone(e) && Date.now() < GS.tapGuardUntil && e.target && e.target.closest && e.target.closest('.gt-ui-layer, .gt-float-bar')) {
                 e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
                 return;
             }
             const isL = GS.targetV && GS.targetV.gtState && GS.targetV.gtState.isScreenLocked && !isEx && ((!!getFS()) || (GS.targetP && (e.composedPath().includes(GS.targetP) || GS.targetP.contains(e.target))));
-            if (GS.activeSeekSide || isL) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); if (isL && GS.targetP && GS.targetV) wakeUpUI(GS.targetP, GS.targetV); }
+            if (isL) { e.stopPropagation(); e.stopImmediatePropagation(); e.preventDefault(); if (GS.targetP && GS.targetV) wakeUpUI(GS.targetP, GS.targetV); } // hj56：activeSeekSide 不再拦 click，站点 HUD 需要 click/松手收尾
         }
     };
 

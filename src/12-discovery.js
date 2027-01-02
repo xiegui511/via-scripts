@@ -21,6 +21,7 @@
     // 自愈看门狗（hj55）：安全网周期检查已注册视频，UI/悬浮栏被站点移除、状态丢失时重建，
     // destroy 后仍在页面的视频重新初始化；每视频独立 try，单个异常不连累其余
     const gtWatchdog = () => {
+        try { hideStaleOverlays(); } catch (e) { gtWarn('watchdog overlays', e); } // hj56 浮层兜底隐藏
         try { cleanupDisconnectedVideos(); } catch (e) { gtWarn('watchdog cleanup', e); }
         scanAndInitCore();
         gtVideoRegistry.forEach(v => {

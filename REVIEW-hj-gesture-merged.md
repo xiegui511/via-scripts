@@ -250,3 +250,14 @@ userscript 必须单文件分发，所以不要运行时拆分，而是**源码�
 8. **异常隔离**：GM 值监听逐键 try（失败降级广播）、message 处理全包 try、全屏同步 try、设置面板保存/回滚先摘遮罩防卡死、残留断开遮罩不挡打开。
 9. **广告选择器适度放宽**回 hj53 水平（播放器根作用域内恢复 `[title*="广告"]` 与 ad_box/ad-wrap/video-tips/player-tips 子串匹配）。
 10. GS 收敛复查：49 字段裸引用 grep 清零（仅同名局部变量），静态未定义变量检查无真阳性，未改。
+
+---
+
+## 附：hj56 修复「时间框一直显示」（用户截图反馈）
+
+截图居中大黑框「33:26 / 52:44」判断为站点播放器自己的 scrub HUD（脚本 toast 在 top:10% 小字、seek-msg 只显 ±秒数），根因是手势拦截吞掉松手事件（touchend/pointerup/click 被 stopPropagation），站点收不到松手、HUD 不隐藏。
+
+1. **放行真实松手事件**：`blockGestureUntil` 只拦 click/dblclick 重复触发，不再拦 touchend/touchcancel/pointerup/pointercancel；全屏拦截只拦 pointerdown；单击 touchend 不再吞（站点先处理，380ms unchanged 检查防双切）；tapGuard 只拦脚本 UI 层内 click，视频面 click 放行；双击 seek 后 click 不再因 activeSeekSide 被拦。
+2. **脚本浮层兜底隐藏**：toast/seek-msg/rate-hud 记录显示时间戳，1 秒定时器 + 5 秒看门狗强制隐藏超时浮层（toast >2s、seek-msg >1.5s、rate-hud 非触摸 >1.5s）；onEnd/touchcancel 一律隐藏 seek marker，toast 定时器丢失时重新武装。
+3. **站点 HUD 兜底清理**：手势结束 1.2s 后无触摸时，在播放器根内找纯「时间 / 时间」文本、位于视频区域内的最深层可见非 gt- 元素，临时 opacity:0 并记录原值，下次 touchstart 恢复；只碰纯时间文本，不碰进度条/控件/弹幕。
+4. **折叠按钮重叠修复**：信息模式只显示文本（清残留 svg、CSS 隐藏 svg），宽度 max-content 自适应，span 防站点绝对定位。

@@ -32,7 +32,7 @@
             textNode.innerText = (dir === 'left' ? '-' : '+') + (seekMode === 'sec' ? GS.seekAccumulator : Math.round(GS.seekAccumulator * fpsMode)) + (seekMode === 'sec' ? '' : i18n.frameUnit);
         }
 
-        t.classList.add('show'); clearTimeout(GS.seekSessionTimer);
+        t.classList.add('show'); t._gtShownAt = Date.now(); clearTimeout(GS.seekSessionTimer); // hj56 时间戳供看门狗兜底
         
         GS.seekSessionTimer = setTimeout(() => { 
             t.classList.remove('show'); 
@@ -78,6 +78,7 @@
             GS.targetV = hit.video;
             GS.targetP = hit.root || GS.targetV.gtRoot;
         }
+        restoreSiteHud(GS.targetV); // hj56：上次兜底隐藏的站点 HUD 在新触摸时恢复，站点可正常再显示/隐藏
         const isFS = !!getFS() || (GS.targetP && GS.targetP.classList && GS.targetP.classList.contains('gt-fullscreen-active')) || !!(GS.pseudoFs && GS.pseudoFs.container === GS.targetP);
 
         // 手势样式在触摸开始时才加（B11），onEnd 无缩放时移除；setupPlayer 换根后下方再补加一次到新根
@@ -427,16 +428,18 @@
         };
 
         if (now < GS.blockGestureUntil && !isEx) {
-            e.stopPropagation(); e.stopImmediatePropagation();
-            if (e.cancelable) e.preventDefault();
+            // hj56：屏蔽期只拦 click/dblclick 的重复触发（见 14），touchend/touchcancel 必须放行给站点，
+            // 否则站点 scrub HUD（居中「当前/总时长」大黑框）收不到松手事件会一直挂着不消失
             GS.isTouch = false;
+            settleGestureOverlays(GS.targetV);
+            scheduleSiteHudCleanup(GS.targetV, GS.targetP);
             cleanupGestureStyles();
             return;
         }
 
         if (GS.targetV && GS.targetV.gtState && GS.targetV.gtState.isScreenLocked) {
             if (!isEx && (!!getFS() || (GS.targetP && (e.composedPath().includes(GS.targetP) || GS.targetP.contains(e.target))))) { e.stopPropagation(); e.stopImmediatePropagation(); }
-            GS.isTouch = false; cleanupGestureStyles(); return;
+            GS.isTouch = false; settleGestureOverlays(GS.targetV); scheduleSiteHudCleanup(GS.targetV, GS.targetP); cleanupGestureStyles(); return;
         }
         if (!GS.isTouch) { cleanupGestureStyles(); return; }
         flushGestureVisual(); // 补写 pinch/倍速最后一帧，避免松手时尾值丢失（倍速锁定/恢复在下面收尾）
@@ -488,9 +491,10 @@
 
                 clearTimeout(GS.singleTapTimer);
                 if (actGes.tapPause) {
-                    // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，380ms 后状态没变才由脚本切
-                    if (e.cancelable) e.preventDefault();
-                    try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
+                    // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，380ms 后状态没变才由脚本切。
+                    // hj56：touchend 不再 stopPropagation/preventDefault——吞掉松手会让站点 HUD 不隐藏、
+                    // 也让站点自己的点按处理失效；站点若已切换，380ms 的 unchanged 检查会放弃补切，不会双切。
+                    // tapGuard 只保留给脚本按钮区的 click 防护（14 中已收窄，不再拦视频面 click）。
                     GS.tapGuardUntil = now + 600; GS.tapGuardRoot = pRef || vRef;
 
                     GS.singleTapTimer = setTimeout(() => {
@@ -517,6 +521,8 @@
             GS.blockGestureUntil = now + 500; 
         }
 
+        settleGestureOverlays(GS.targetV); // hj56：seek marker 立即隐藏，toast 正常计时消失
+        scheduleSiteHudCleanup(GS.targetV, GS.targetP); // hj56：站点 HUD 1.2s 后兜底清理
         cleanupGestureStyles();
         GS.isTouch = false; GS.targetV = null; GS.action = null;
     };

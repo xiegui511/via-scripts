@@ -36,6 +36,7 @@
             t.style.padding = `${4 * activeS}px ${10 * activeS}px`; t.style.borderRadius = `${4 * activeS}px`; t.style.fontSize = `${14 * activeS}px`; t.style.textShadow = `0 0 ${2 * activeS}px #000`;
         }
         t.innerText = txt; t.classList.add('show');
+        t._gtShownAt = Date.now(); t._gtDuration = duration; // hj56：看门狗兜底隐藏的时间戳
         if (t.gtTimer) clearTimeout(t.gtTimer); t.gtTimer = setTimeout(() => t.classList.remove('show'), duration);
     };
 
@@ -68,7 +69,7 @@
         // 阻尼跟随位移：随上滑进度轻柔上提，锁定后定格在 -8px
         const lift = locked ? -8 : -(progress * 6);
         hud.style.transform = `translate(-50%, ${lift.toFixed(1)}px)`;
-        hud.classList.add('show');
+        hud.classList.add('show'); hud._gtShownAt = Date.now(); // hj56：看门狗兜底隐藏
     };
 
     const hideRateHud = (video) => {
@@ -80,6 +81,100 @@
             hud.dataset.locked = '0';
             hud.style.transform = 'translate(-50%, 0)';
         }
+    };
+
+    // hj56：脚本自身浮层兜底隐藏。show 类若因定时器被站点清理/异常而卡住，
+    // 看门狗按显示时间戳强制移除：toast 超过 max(2s, 应有时长+0.5s)、seek-msg 超 1.5s、
+    // rate-hud 非触摸中且超 1.5s。正常路径仍由各自定时器/onEnd 隐藏，这里只兜底。
+    const hideStaleOverlays = () => {
+        const now = Date.now();
+        const checkToast = (t) => { if (t && t.classList.contains('show') && t._gtShownAt && now - t._gtShownAt > Math.max(2000, (t._gtDuration || 800) + 500)) t.classList.remove('show'); };
+        checkToast(document.getElementById('gt-toast-global'));
+        document.querySelectorAll('video').forEach(v => {
+            try {
+                if (!v.gtUI) return;
+                checkToast(getRef(v, 'toast', '.gt-toast'));
+                const sm = v.gtUI.querySelector('.gt-seek-msg');
+                if (sm && sm.classList.contains('show') && sm._gtShownAt && now - sm._gtShownAt > 1500) {
+                    sm.classList.remove('show');
+                    if (GS.activeSeekSide && !GS.isTouch) { GS.activeSeekSide = null; GS.seekAccumulator = 0; }
+                }
+                const hud = getRef(v, 'rateHud', '.gt-rate-hud');
+                if (hud && hud.classList.contains('show') && !GS.isTouch && hud._gtShownAt && now - hud._gtShownAt > 1500) hideRateHud(v);
+                const marker = getRef(v, 'seekMarker', '.gt-seek-marker');
+                if (marker && !GS.isTouch && marker.style.opacity === '1') marker.style.opacity = '0';
+            } catch (e) { gtWarn('hideStaleOverlays', e); }
+        });
+    };
+    // 手势结束时统一收尾脚本浮层：seek marker 立即隐藏；toast 不立即隐藏（让其正常计时），
+    // 但若定时器丢失则按剩余时长重新武装，保证一定会消失。
+    const settleGestureOverlays = (video) => {
+        try {
+            if (!video || !video.gtUI) return;
+            const marker = getRef(video, 'seekMarker', '.gt-seek-marker');
+            if (marker) marker.style.opacity = '0';
+            const t = getRef(video, 'toast', '.gt-toast');
+            if (t && t.classList.contains('show') && !t.gtTimer) {
+                const remain = Math.max(0, (t._gtDuration || 800) - (Date.now() - (t._gtShownAt || Date.now())));
+                t.gtTimer = setTimeout(() => t.classList.remove('show'), remain);
+            }
+        } catch (e) { gtWarn('settleGestureOverlays', e); }
+    };
+
+    // hj56：站点 scrub HUD 兜底清理。截图中居中大黑框「33:26 / 52:44」是站点播放器自己的
+    // seek HUD（脚本 toast 在 top:10% 小字、seek-msg 只显 ±秒数），站点靠松手事件隐藏它；
+    // 手势拦截吞掉 touchend/pointerup/click 时它会一直挂着。已优先放行真实松手事件（见 13/14），
+    // 这里再兜底：手势结束 1.2s 后无触摸时，在播放器根内找纯「时间 / 时间」文本的可见非 gt- 元素
+    // （限定在视频矩形内、尺寸像 HUD、取最深层），临时 opacity:0 并记录原值，下次 touchstart 恢复。
+    // 保守原则：只碰纯时间文本，不碰进度条/控件栏/弹幕；找不到就不做。
+    const restoreSiteHud = (video) => {
+        if (!video || !video._gtHiddenSiteHuds) return;
+        video._gtHiddenSiteHuds.forEach(rec => {
+            try {
+                if (rec.opacity) rec.el.style.setProperty('opacity', rec.opacity, rec.priority || '');
+                else rec.el.style.removeProperty('opacity');
+            } catch (e) {}
+        });
+        video._gtHiddenSiteHuds = null;
+    };
+    const scheduleSiteHudCleanup = (video, root) => {
+        if (!video) return;
+        if (video._gtSiteHudTimer) clearTimeout(video._gtSiteHudTimer);
+        video._gtSiteHudTimer = setTimeout(() => {
+            video._gtSiteHudTimer = null;
+            try {
+                if (GS.isTouch || !video.isConnected) return; // 触摸中不清理，站点 HUD 本就该显示
+                const scope = (root && root.isConnected) ? root : (video.gtRoot && video.gtRoot.isConnected ? video.gtRoot : video.parentElement);
+                if (!scope || !scope.querySelectorAll) return;
+                const vRect = video.getBoundingClientRect();
+                if (vRect.width < 50 || vRect.height < 50) return;
+                const timeRe = /^\d{1,2}:\d{2}(?::\d{2})?\s*\/\s*\d{1,2}:\d{2}(?::\d{2})?$/;
+                const hidden = video._gtHiddenSiteHuds || (video._gtHiddenSiteHuds = []);
+                const els = scope.querySelectorAll('*');
+                const limit = Math.min(els.length, 1200);
+                for (let i = 0; i < limit; i++) {
+                    const el = els[i];
+                    if (!el.classList || el.closest('.gt-ui-layer, .gt-float-bar')) continue;
+                    if ([...el.classList].some(c => c.startsWith('gt-'))) continue;
+                    const txt = (el.textContent || '').trim();
+                    if (!timeRe.test(txt)) continue;
+                    // 只取最深层：子元素文本同样匹配时跳过父层，避免整块容器被隐藏
+                    let childMatch = false;
+                    for (const ch of el.children) { if (timeRe.test((ch.textContent || '').trim())) { childMatch = true; break; } }
+                    if (childMatch) continue;
+                    const r = el.getBoundingClientRect();
+                    if (r.width < 60 || r.width > vRect.width * 0.85 || r.height < 18 || r.height > vRect.height * 0.35) continue;
+                    const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+                    if (cx < vRect.left || cx > vRect.right || cy < vRect.top || cy > vRect.bottom) continue; // 必须落在视频区域内
+                    const cs = window.getComputedStyle(el);
+                    if (cs.display === 'none' || cs.visibility === 'hidden' || parseFloat(cs.opacity) === 0) continue;
+                    if (hidden.some(rec => rec.el === el)) continue;
+                    hidden.push({ el, opacity: el.style.getPropertyValue('opacity'), priority: el.style.getPropertyPriority('opacity') });
+                    el.style.setProperty('opacity', '0', 'important');
+                }
+                if (!hidden.length) video._gtHiddenSiteHuds = null;
+            } catch (e) { gtWarn('siteHudCleanup', e); }
+        }, 1200);
     };
 
     // 左右列锚点计算只此一处（B9）：按站点保存的比例位置 + 边缘间隙钳制出折叠按钮的 x/right/y；
@@ -139,6 +234,9 @@
             else if (style === 4) setHtmlIfChanged(btn, `<span>-${formatTime(Math.max(0, v.duration - v.currentTime))}</span>`);
             else if (style === 5) setHtmlIfChanged(btn, `<span>${formatTime(v.currentTime)} / ${formatTime(v.duration)}</span>`);
             else if (style === 6) { const d = new Date(); setHtmlIfChanged(btn, `<span>${d.getHours().toString().padStart(2,'0')}:${d.getMinutes().toString().padStart(2,'0')}</span>`); }
+            // hj56：信息模式只显示文本。setHtmlIfChanged 缓存与 className 重置叠加时旧 svg 可能残留，
+            // 与「1.0x」文本叠在一起（截图左侧）；强制清掉 svg 子节点，只留一个 span
+            if (style >= 3) btn.querySelectorAll('svg').forEach(s => s.remove());
         };
         if (colL > 0) setHtml(getRef(v, 'tglL', '.gt-toggle-l'), colL, 'l');
         if (colR > 0) setHtml(getRef(v, 'tglR', '.gt-toggle-r'), colR, 'r');
@@ -149,6 +247,7 @@
     const startToggleTextTimer = () => {
         if (_toggleTextTimer) return;
         _toggleTextTimer = setInterval(() => {
+            hideStaleOverlays(); // hj56：1 秒级浮层兜底（toast/seek-msg/rate-hud 卡住强制隐藏）
             if (document.hidden) return; // 页面不可见时不空转
             document.querySelectorAll('video').forEach(v => {
                 if (v.gtUI && v.gtRoot) {
