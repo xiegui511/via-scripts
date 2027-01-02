@@ -191,3 +191,11 @@ userscript 必须单文件分发，所以不要运行时拆分，而是**源码�
 4. **换源重置**：`emptied` 时重置 AB 循环、缩放/平移（含清 transform）、锁屏状态（含隐藏锁屏盾），`pinchMode`/列展开等偏好类状态保留；预览视频不再永久标记 `gtSetupDone`，预览转正式时清 `gtCoreInit` 重跑完整初始化（续播/音量逻辑不再被跳过，监听防重复）（P0-9）。
 5. **氛围灯循环单入口**（`startAmbientLoop/stopAmbientLoop`）：rAF ID 统一记录，重复 play/seeked 不起第二条循环；pause 直接取消帧；`html.gt-ambient-active` 改引用计数，多视频互不干扰；canvas 尺寸不变不重置（P0-8）。
 6. **音量增强收尾**：`createMediaElementSource` 失败后打 `gtBoostFailed` 标记，不再重试/弹窗、音量封顶 100%；AudioContext 存 `video.gtAudioCtx` 并在创建/复用时 `resume()`，销毁时只 `suspend()` 不 `close()`（该 API 对同一元素不可逆，close 会让复用元素永久无声）；手势调音量结束时写入 `gt_volume`（数值）/`gt_is_muted`（布尔），已有音量恢复逻辑真正生效（P0-10）。
+
+### 附：hj53 阶段 4 已实施（2027-01-02）
+
+1. UI 样式全局化：`getUICss(S, uid)` 每视频生成整段 CSS 改为静态全局表 `GT_UI_CSS`（文档级 GM_addStyle 注入一份，Shadow DOM 内注入同一份文本一次）；256 个插值点全部转换（#uid 选择器 122 → 双类 `.gt-ui-layer.gt-ui-layer`，缩放 px 103 → `calc(var(--gt-scale/--gt-ts/--gt-fs) * Npx)`，offX/fsOffX 26，主题色 4，nativeProgStyle 1 → `.gt-native-full` 规则，forceFixed → `.gt-force-fixed` 规则）；`applyFixedScale` 只改 CSS 变量与标记类。新旧 CSS 在 S=0.5/1/1.5/2.7 下逐字等价验证通过（P1 每视频 CSS）。
+2. 全屏同步合并：`forceSyncFullscreenUI` 的 150/600ms 定时器组可取消，连续事件只保留最后一组（P1）。
+3. 设置面板：保存后补发 pb/xmode/ambient/col/margin 全套最终广播；颜色/不透明度/边距 input 按帧合并重渲染与广播（draft 即时更新不丢尾值）；保存/回滚幂等防双绑重复执行；存储形状校验（pbSites/pbHistory/手势/悬浮 map、颜色、透明度、列样式）数据损坏不打不开面板；手势页新增 `lblGesSiteOnly` 五语言键修复误用文案（P1）。
+4. 死代码/重复清理：删除 `isAmbientEnabled`/`fsViaSiteBtn`/`isSimulatingFS`、overlay 死赋值、`side==='l'?0.01:0.01` 无意义三元；`formatTime` 三份合并为一份；gtState 三处构造收敛为 `createVideoState()` 工厂；全屏判断统一 `getFullscreenEl()/isFullscreen()`（含 moz/ms 口径）（P1）。
+5. 小项：toggle 按钮 z-index 2147483648 → 2147483647；时钟/剩余时间文本已由 hj51 的 setHtmlIfChanged 保证值不变不重写；截图改 `canvas.toBlob` 异步编码 + videoWidth=0 防御（P2）。

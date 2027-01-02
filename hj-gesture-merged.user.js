@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj52
+// @version      72.12-hj53
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -107,7 +107,6 @@
         return `#${rr}${gg}${bb}`;
     };
 
-    let isAmbientEnabled = false; 
 
     const i18n = (() => {
         const lang = (navigator.language || navigator.userLanguage || 'en').toLowerCase();
@@ -123,7 +122,7 @@
                 xModeFSToggleOn: '全屏沉浸滑动: 已开启', xModeFSToggleOff: '全屏沉浸滑动: 已关闭',
                 menuSettings: '⚙️ 综合控制面板', groupGlobal: '🌍 全局通用设置', groupSite: '🏠 当前网站独立设置',
                 lblResume: '历史位置恢复', lblAdblock: '拦截暂停广告', lblBoost: '音量增强许可', lblBuf: '默认缓冲大小', lblAmbient: '视频沉浸氛围灯', lblXMode: '沉浸滑动 (X兼容)', lblMargin: '侧边图标边距', btnClose: '完成保存',
-                lblPbSettings: '🎨 迷你进度条设置', lblPbWindowed: '半屏显示', lblPbFullscreen: '全屏显示', lblPbColor: '主题颜色', lblPbOpacity: '不透明度', btnBack: '返回', lblPbHistory: '历史记录与预设', lblPbSiteOnly: '仅生效当前网站',
+                lblPbSettings: '🎨 迷你进度条设置', lblPbWindowed: '半屏显示', lblPbFullscreen: '全屏显示', lblPbColor: '主题颜色', lblPbOpacity: '不透明度', btnBack: '返回', lblPbHistory: '历史记录与预设', lblPbSiteOnly: '仅生效当前网站', lblGesSiteOnly: '仅生效当前网站',
                 xOpt0: '关闭', xOpt1: '仅半屏', xOpt2: '仅全屏', xOpt3: '双屏均开启',
                 lblGesSettings: '✋ 手势控制设置', lblGesDblSeek: '双击边缘: 快进/快退', lblGesTapPause: '单击画面: 暂停/播放', lblGesDblFs: '双击中心: 切换全屏', lblGesLong: '长按画面: 变速播放', lblGesSwpSeek: '横向滑动: 调节进度', lblGesSwpVol: '右侧竖滑: 调节音量', lblGesSwpBri: '左侧竖滑: 调节亮度', lblGesPinch: '双指捏合: 缩放/调速',
                 lblColL: '左侧按钮收纳', lblColR: '右侧按钮收纳', colOpt0: '不收缩 (展开)', colOpt1: '经典 (...)', colOpt2: '极简图标', colOpt3: '实时倍速', colOpt4: '剩余时间', colOpt5: '播放进度', colOpt6: '系统时间',
@@ -142,7 +141,7 @@
                 xModeFSToggleOn: '全屏沉浸滑動: 已開啟', xModeFSToggleOff: '全屏沉浸滑動: 已關閉',
                 menuSettings: '⚙️ 綜合控制面板', groupGlobal: '🌍 全局通用設置', groupSite: '🏠 當前網站獨立設置',
                 lblResume: '歷史位置恢復', lblAdblock: '攔截暫停廣告', lblBoost: '音量增強許可', lblBuf: '默認緩衝大小', lblAmbient: '視頻沉浸氛圍燈', lblXMode: '沉浸滑動 (X兼容)', lblMargin: '側邊圖標邊距', btnClose: '完成保存',
-                lblPbSettings: '🎨 迷你進度條設置', lblPbWindowed: '半屏顯示', lblPbFullscreen: '全屏顯示', lblPbColor: '主題顏色', lblPbOpacity: '不透明度', btnBack: '返回', lblPbHistory: '歷史記錄與預設', lblPbSiteOnly: '僅生效當前網站',
+                lblPbSettings: '🎨 迷你進度條設置', lblPbWindowed: '半屏顯示', lblPbFullscreen: '全屏顯示', lblPbColor: '主題顏色', lblPbOpacity: '不透明度', btnBack: '返回', lblPbHistory: '歷史記錄與預設', lblPbSiteOnly: '僅生效當前網站', lblGesSiteOnly: '僅生效當前網站',
                 xOpt0: '關閉', xOpt1: '僅半屏', xOpt2: '僅全屏', xOpt3: '雙屏均開啟',
                 lblGesSettings: '✋ 手勢控制設定', lblGesDblSeek: '雙擊邊緣: 快進/退', lblGesTapPause: '單擊畫面: 暫停/播放', lblGesDblFs: '雙擊中心: 全螢幕', lblGesLong: '長按畫面: 變速', lblGesSwpSeek: '橫向滑動: 進度', lblGesSwpVol: '右側豎滑: 音量', lblGesSwpBri: '左側豎滑: 亮度', lblGesPinch: '雙指捏合: 縮放/調速',
                 lblColL: '左側按鈕收納', lblColR: '右側按鈕收納', colOpt0: '不收縮 (展開)', colOpt1: '經典 (...)', colOpt2: '極簡圖標', colOpt3: '實時倍速', colOpt4: '剩餘時間', colOpt5: '播放進度', colOpt6: '系統時間',
@@ -161,7 +160,7 @@
                 xModeFSToggleOn: '全画面X互換: オン', xModeFSToggleOff: '全画面X互換: オフ',
                 menuSettings: '⚙️ コントロールパネル', groupGlobal: '🌍 グローバル設定', groupSite: '🏠 サイト別設定',
                 lblResume: '前回位置から再開', lblAdblock: '広告ブロック', lblBoost: '音量ブースト', lblBuf: 'バッファサイズ', lblAmbient: 'アンビエントライト', lblXMode: 'X互換モード', lblMargin: 'UIマージン', btnClose: '完了',
-                lblPbSettings: '🎨 プログレスバー設定', lblPbWindowed: '通常表示', lblPbFullscreen: '全画面表示', lblPbColor: 'テーマカラー', lblPbOpacity: '不透明度', btnBack: '戻る', lblPbHistory: '履歴とプリセット', lblPbSiteOnly: '現在のサイトのみ',
+                lblPbSettings: '🎨 プログレスバー設定', lblPbWindowed: '通常表示', lblPbFullscreen: '全画面表示', lblPbColor: 'テーマカラー', lblPbOpacity: '不透明度', btnBack: '戻る', lblPbHistory: '履歴とプリセット', lblPbSiteOnly: '現在のサイトのみ', lblGesSiteOnly: '現在のサイトのみ',
                 xOpt0: 'オフ', xOpt1: '通常表示のみ', xOpt2: '全画面のみ', xOpt3: '常にオン',
                 lblGesSettings: '✋ ジェスチャー設定', lblGesDblSeek: 'ダブルタップ: シーク', lblGesTapPause: 'シングルタップ: 再生/一時停止', lblGesDblFs: 'ダブルタップ: 全画面', lblGesLong: '長押し: 倍速', lblGesSwpSeek: '横スワイプ: シーク', lblGesSwpVol: '右縦スワイプ: 音量', lblGesSwpBri: '左縦スワイプ: 明るさ', lblGesPinch: 'ピンチ: ズーム/倍速',
                 lblColL: '左ボタン収納', lblColR: '右ボタン収納', colOpt0: '収納しない', colOpt1: 'クラシック (...)', colOpt2: 'シンプル', colOpt3: '再生速度', colOpt4: '残り時間', colOpt5: '再生進捗', colOpt6: 'システム時刻',
@@ -180,7 +179,7 @@
                 xModeFSToggleOn: '전체화면 X모드: 켜짐', xModeFSToggleOff: '전체화면 X모드: 꺼짐',
                 menuSettings: '⚙️ 제어판', groupGlobal: '🌍 전역 설정', groupSite: '🏠 사이트별 설정',
                 lblResume: '이전 위치 복원', lblAdblock: '일시정지 광고 차단', lblBoost: '음량 증폭', lblBuf: '버퍼 크기', lblAmbient: '앰비언트 라이트', lblXMode: 'X 호환 모드', lblMargin: 'UI 여백', btnClose: '완료',
-                lblPbSettings: '🎨 미니 진행률 표시줄', lblPbWindowed: '기본 화면 표시', lblPbFullscreen: '전체 화면 표시', lblPbColor: '테마 색상', lblPbOpacity: '불투명도', btnBack: '뒤로', lblPbHistory: '기록 및 사전 설정', lblPbSiteOnly: '현재 사이트에만 적용',
+                lblPbSettings: '🎨 미니 진행률 표시줄', lblPbWindowed: '기본 화면 표시', lblPbFullscreen: '전체 화면 표시', lblPbColor: '테마 색상', lblPbOpacity: '불투명도', btnBack: '뒤로', lblPbHistory: '기록 및 사전 설정', lblPbSiteOnly: '현재 사이트에만 적용', lblGesSiteOnly: '현재 사이트에만 적용',
                 xOpt0: '꺼짐', xOpt1: '기본 화면만', xOpt2: '전체 화면만', xOpt3: '항상 켜짐',
                 lblGesSettings: '✋ 제스처 설정', lblGesDblSeek: '더블 탭: 탐색', lblGesTapPause: '싱글 탭: 재생/일시정지', lblGesDblFs: '더블 탭: 전체화면', lblGesLong: '길게 누르기: 배속', lblGesSwpSeek: '가로 스와이프: 탐색', lblGesSwpVol: '우측 세로 스와이프: 음량', lblGesSwpBri: '좌측 세로 스와이프: 밝기', lblGesPinch: '핀치: 줌/배속',
                 lblColL: '좌측 버튼 숨기기', lblColR: '우측 버튼 숨기기', colOpt0: '숨기지 않음', colOpt1: '클래식 (...)', colOpt2: '미니멀', colOpt3: '현재 배속', colOpt4: '남은 시간', colOpt5: '재생 진행률', colOpt6: '시스템 시간',
@@ -199,7 +198,7 @@
                 xModeFSToggleOn: 'FS X-Mode: ON', xModeFSToggleOff: 'FS X-Mode: OFF',
                 menuSettings: '⚙️ Control Panel', groupGlobal: '🌍 Global Settings', groupSite: '🏠 Site Settings',
                 lblResume: 'Resume Playback', lblAdblock: 'Block Pause Ads', lblBoost: 'Volume Boost', lblBuf: 'Buffer Size', lblAmbient: 'Ambient Light', lblXMode: 'X-Mode', lblMargin: 'UI Margin', btnClose: 'Done',
-                lblPbSettings: '🎨 Mini Progress Bar Settings', lblPbWindowed: 'Show Windowed', lblPbFullscreen: 'Show Fullscreen', lblPbColor: 'Theme Color', lblPbOpacity: 'Opacity', btnBack: 'Back', lblPbHistory: 'History & Presets', lblPbSiteOnly: 'Apply only to current site',
+                lblPbSettings: '🎨 Mini Progress Bar Settings', lblPbWindowed: 'Show Windowed', lblPbFullscreen: 'Show Fullscreen', lblPbColor: 'Theme Color', lblPbOpacity: 'Opacity', btnBack: 'Back', lblPbHistory: 'History & Presets', lblPbSiteOnly: 'Apply only to current site', lblGesSiteOnly: 'Apply only to current site',
                 xOpt0: 'OFF', xOpt1: 'Windowed Only', xOpt2: 'Fullscreen Only', xOpt3: 'Always ON',
                 lblGesSettings: '✋ Gesture Settings', lblGesDblSeek: 'Double Tap: Seek', lblGesTapPause: 'Single Tap: Play/Pause', lblGesDblFs: 'Double Tap: Fullscreen', lblGesLong: 'Long Press: Speed', lblGesSwpSeek: 'Swipe X: Seek', lblGesSwpVol: 'Swipe Y (Right): Volume', lblGesSwpBri: 'Swipe Y (Left): Brightness', lblGesPinch: 'Pinch: Zoom/Speed',
                 lblColL: 'Left Buttons Collapse', lblColR: 'Right Buttons Collapse', colOpt0: 'None (Expand)', colOpt1: 'Classic (...)', colOpt2: 'Minimal Icon', colOpt3: 'Real-time Speed', colOpt4: 'Time Remaining', colOpt5: 'Progress', colOpt6: 'System Clock',
@@ -223,6 +222,12 @@
         return h !== '00' ? `${h}:${m}:${s}` : `${m}:${s}`;
     };
 
+    // 全屏判断统一口径（含 webkit/moz/ms 前缀）；isFullscreen 另认伪全屏标记类
+    const getFullscreenEl = () => document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement;
+    const isFullscreen = () => !!(getFullscreenEl() || document.querySelector('.gt-fullscreen-active'));
+    // 每视频状态工厂：默认值只在此构造一处，加字段不再漏改
+    const createVideoState = () => ({ isScreenLocked: false, pinchMode: 'speed', scale: 1.0, panX: 0, panY: 0, looseKey: null, abLoop: { state: 0, a: -1, b: -1 }, expL: false, expR: false });
+
     const VIP_SELECTORS = '.mgp_container, .playerFlvContainer, .video-js, .vjs-custom-skin, .player-container, .art-video-player, .xgplayer, .tcplayer, .prism-player, .mui-player, [data-testid="videoComponent"], [data-testid="video-container"], [data-testid="player-root"], .player-wrapper, .one-video-player_display-w, .one-video-player, vk-video-player, [aria-label="Видео плеер"], [aria-label="Video Player"], .plyr, #html5video, #movie_player, .html5-video-player, .bpx-player-container, .dplayer, .artplayer-app, .MacPlayer, .ckplayer, #playleft, iframe';
     const FS_BTN_SELECTORS = '.art-icon-fullscreenOn, .art-control-fullscreen, .dplayer-full-icon, .plyr__control[data-plyr="fullscreen"], .vjs-fullscreen-control, .xgplayer-fullscreen, .tcplayer-fullscreen-btn, .prism-fullscreen-btn, [aria-label*="全屏"], [title*="全屏"], .fullscreen-btn, .bilibili-player-video-btn-fullscreen, [data-testid="btn-fullscreen"], [aria-label="На весь экран"], .fullscreen_toggle_button, [data-testid="fullscreen-toggle-button"], .mgp_fullscreen, .mgp_expand, .ytp-fullscreen-button, .mVideoPlay-fullscreen';
     
@@ -235,8 +240,8 @@
     let startX, startY, initVol, initTime, initRate, initBri = 1.0, targetV, targetP, isTouch = false, action = null, lpTimer = null, lastTapTime = 0, tapCount = 0;
     let activeSeekSide = null, seekAccumulator = 0, seekSessionTimer = null, wasPlayingBeforeSequence = false, singleTapTimer = null;
     let initPinchDist = 0, initScale = 1.0, initPanX = 0, initPanY = 0, initSpeed = 1.0, initCenterX = 0, initCenterY = 0, originDx = 0, originDy = 0;
-    let blockGestureUntil = 0; let enforceStateUntil = 0; let enforceTarget = null; let isSimulatingFS = false;
-    let tapGuardUntil = 0, tapGuardRoot = null; let fsViaSiteBtn = null;
+    let blockGestureUntil = 0; let enforceStateUntil = 0; let enforceTarget = null;
+    let tapGuardUntil = 0, tapGuardRoot = null;
     let lastPtrDownAt = 0, lastPtrDownX = 0, lastPtrDownY = 0; let tapPauseCooldownUntil = 0; let activeSimFs = null; let orientationLockedByUs = false;
     let savedScrollPos = null; let pseudoFs = null;
     let virtualTime = null; let lastThrottledTime = 0;
@@ -362,16 +367,18 @@
     const floatMap = { 'shot': 'gt-shot-btn', 'fit': 'gt-fit-btn', 'pip': 'gt-pip-btn', 'lock': 'gt-lock-btn', 'mode': 'gt-mode-btn', 'copy': 'gt-copy-btn' };
 
     const applyXModeCss = () => {
-        const mode = getSiteXMode(); const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.gt-fullscreen-active'));
+        const mode = getSiteXMode(); const isFS = isFullscreen();
         const allow = (mode === 3) || (mode === 1 && !isFS) || (mode === 2 && isFS);
         document.documentElement.style.setProperty('--gt-touch-action', allow ? 'pan-y' : 'none', 'important');
     };
 
     if (document.documentElement) {
         document.documentElement.style.setProperty('--gt-margin-x', getSiteMargin() + 'px', 'important'); applyXModeCss();
-        const host = getTopHost(); const pbSites = GM_getValue('gt_pb_sites', {}); const isPbSpec = !!pbSites[host];
-        const initPbColor = isPbSpec ? pbSites[host].color : GM_getValue('gt_pb_color', CFG.progressBarColor);
-        const initPbOpacity = isPbSpec ? pbSites[host].opacity : GM_getValue('gt_pb_opacity', 0.9);
+        const host = getTopHost(); const pbSitesRaw = GM_getValue('gt_pb_sites', {}); const pbSites = (pbSitesRaw && typeof pbSitesRaw === 'object' && !Array.isArray(pbSitesRaw)) ? pbSitesRaw : {}; const pbSpec = (pbSites[host] && typeof pbSites[host] === 'object') ? pbSites[host] : null;
+        const initPbColorRaw = pbSpec ? pbSpec.color : GM_getValue('gt_pb_color', CFG.progressBarColor);
+        const initPbColor = (typeof initPbColorRaw === 'string' && /^#[0-9a-fA-F]{6}$/.test(initPbColorRaw)) ? initPbColorRaw : CFG.progressBarColor;
+        const initPbOpacityRaw = Number(pbSpec ? pbSpec.opacity : GM_getValue('gt_pb_opacity', 0.9));
+        const initPbOpacity = Number.isFinite(initPbOpacityRaw) ? Math.max(0.1, Math.min(1, initPbOpacityRaw)) : 0.9;
         document.documentElement.style.setProperty('--gt-pb-color', initPbColor, 'important'); document.documentElement.style.setProperty('--gt-ab-color', getComplementaryColor(initPbColor), 'important'); 
         document.documentElement.style.setProperty('--gt-pb-opacity', initPbOpacity, 'important'); document.documentElement.style.setProperty('--gt-pb-display-w', GM_getValue('gt_pb_windowed', true) ? 'block' : 'none', 'important'); document.documentElement.style.setProperty('--gt-pb-display-f', GM_getValue('gt_pb_fullscreen', true) ? 'block' : 'none', 'important');
     }
@@ -416,16 +423,17 @@
         return scale;
     };
 
+    // UI 样式为全局静态表（GT_UI_CSS），缩放只改每层 CSS 变量，不再整段重写样式文本
+    // --gt-scale=S；--gt-ts/--gt-fs 沿用原 TS/FS 公式（S>1 时分别为 0.75S/0.5S，否则 S/1）
     const applyFixedScale = (root, video, uiLayer, forceFixed = false) => {
-        if (!uiLayer || !uiLayer.id) return;
+        if (!uiLayer) return;
         const containerH = (root ? root.clientHeight : 0) || video.clientHeight || window.innerHeight;
         const S = getDeviceScale(containerH, video.dataset.gtIsPreview === 'true', nativeVideoEl === video);
-        let styleEl = uiLayer.querySelector('style');
-        if (styleEl) {
-            let newCss = getUICss(S, uiLayer.id, nativeVideoEl === video);
-            if (forceFixed) newCss = newCss.replace('position: absolute !important; top: 0; left: 0; width: 100%; height: 100%;', 'position: fixed !important; top: 0; left: 0; width: 100vw; height: 100dvh;');
-            styleEl.textContent = newCss;
-        }
+        uiLayer.style.setProperty('--gt-scale', S);
+        uiLayer.style.setProperty('--gt-ts', S > 1.0 ? S * 0.75 : S);
+        uiLayer.style.setProperty('--gt-fs', S > 1.0 ? S * 0.5 : 1.0);
+        uiLayer.classList.toggle('gt-native-full', nativeVideoEl === video);
+        uiLayer.classList.toggle('gt-force-fixed', !!forceFixed);
     };
 
     // 跨 frame 消息无法可靠区分来源（broadcastMsg 合法地发给 top 自身，站点 JS 也能伪造），故只做严格的格式/数值校验，
@@ -440,7 +448,7 @@
         else if (d.type === 'gt_margin_update') { const val = Number(d.val); if (Number.isFinite(val)) document.documentElement.style.setProperty('--gt-margin-x', Math.max(0, Math.min(45, Math.round(val))) + 'px', 'important'); }
         else if (d.type === 'gt_xmode_update') {
             const mode = parseInt(d.val); if (!(mode >= 0 && mode <= 3)) return;
-            const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.gt-fullscreen-active')), allow = (mode === 3) || (mode === 1 && !isFS) || (mode === 2 && isFS);
+            const isFS = isFullscreen(), allow = (mode === 3) || (mode === 1 && !isFS) || (mode === 2 && isFS);
             document.documentElement.style.setProperty('--gt-touch-action', allow ? 'pan-y' : 'none', 'important');
             document.querySelectorAll('.gt-xmode-btn').forEach(btn => { const isFsXModeOn = (mode === 2 || mode === 3); btn.style.color = isFsXModeOn ? 'var(--gt-pb-color, #FF6699)' : '#ffffff'; });
         }
@@ -471,7 +479,6 @@
     const isVideoFullscreen = (v) => {
         try {
             if (getFS()) return true;
-            if (document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) return true;
             for (const el of document.querySelectorAll('video')) { if (el.webkitDisplayingFullscreen) return true; }
             if (v) {
                 const vw = window.innerWidth, vh = window.innerHeight;
@@ -517,7 +524,7 @@
             current = current.parentNode || current.host; depth++;
         }
         const root = bestMatch || fallbackMatch || video.parentNode || video;
-        const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement;
+        const fsEl = getFullscreenEl();
         if (fsEl && fsEl !== document.body && fsEl !== document.documentElement) { if (fsEl.contains(video) || fsEl === video) return fsEl; }
         return root;
     };
@@ -656,10 +663,9 @@
     const forceSyncFullscreenUI = (ev) => {
         const isFsChange = !!(ev && ev.type && /fullscreen/i.test(ev.type));
         const sync = () => {
-            const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement;
+            const fsEl = getFullscreenEl();
             if (!fsEl) {
                 if (isFsChange) {
-                    fsViaSiteBtn = null;
                     if (!activeSimFs || !document.contains(activeSimFs)) {
                         activeSimFs = null;
                         document.querySelectorAll('.gt-fullscreen-active').forEach(el => { if (!pseudoFs || el !== pseudoFs.container) el.classList.remove('gt-fullscreen-active'); });
@@ -681,9 +687,11 @@
             applyXModeCss();
             syncAllFloatBars();
         };
-        setTimeout(sync, 150);
-        setTimeout(sync, 600); 
+        // 连续全屏/方向事件只保留最后一组同步，避免多组 150/600ms 定时器排队重复跑
+        forceSyncFullscreenUI._timers.forEach(clearTimeout);
+        forceSyncFullscreenUI._timers = [setTimeout(sync, 150), setTimeout(sync, 600)];
     };
+    forceSyncFullscreenUI._timers = [];
     
     document.addEventListener('fullscreenchange', forceSyncFullscreenUI); document.addEventListener('webkitfullscreenchange', forceSyncFullscreenUI); document.addEventListener('mozfullscreenchange', forceSyncFullscreenUI); document.addEventListener('MSFullscreenChange', forceSyncFullscreenUI); window.addEventListener('orientationchange', forceSyncFullscreenUI);
 
@@ -708,9 +716,8 @@
         setTimeout(() => { try { window.scrollTo(pos.x, pos.y); } catch (e) {} }, 60);
     };
     const toggleNativeFullscreen = (container, video) => {
-        const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement) || container.classList.contains('gt-fullscreen-active');
+        const isFS = !!getFullscreenEl() || container.classList.contains('gt-fullscreen-active');
         const fsBtn = container.querySelector(FS_BTN_SELECTORS);
-        isSimulatingFS = true;
         if (isFS) {
             if (pseudoFs) { exitPseudoFullscreen(); }
             else {
@@ -719,7 +726,6 @@
                 container.classList.remove('gt-fullscreen-active');
             }
             if (activeSimFs === container) activeSimFs = null;
-            fsViaSiteBtn = null;
             unlockOrientation();
             restoreScrollAfterFs();
         } else {
@@ -730,7 +736,7 @@
             container.classList.add('gt-fullscreen-active');
             const fallbackFs = () => {
                 setTimeout(() => {
-                    if (document.fullscreenElement || document.webkitFullscreenElement || pseudoFs) return;
+                    if (getFullscreenEl() || pseudoFs) return;
                     if (video && video.webkitEnterFullscreen) { try { video.webkitEnterFullscreen(); return; } catch (e) {} }
                     enterPseudoFullscreen(container, video);
                 }, 250);
@@ -743,7 +749,6 @@
             // 站点视频优先全屏 <video> 本身，和站点自带 H5 行为一致；失败再退容器
             tryReq(video || container).catch(() => tryReq(container)).catch(() => { fallbackFs(); });
         }
-        setTimeout(() => { isSimulatingFS = false; }, 100);
     };
 
     // 节点引用缓存：buildUI 时填充 video.gtRefs，热路径优先用缓存；引用断开/缺失时回退 querySelector 并刷新缓存
@@ -836,7 +841,7 @@
         const posMap = gmCached('gt_btn_pos_sites', {});
         const sPos = posMap[host] && posMap[host][side];
         
-        let pXorR = side === 'l' ? 0.01 : 0.01; 
+        let pXorR = 0.01; 
         let py = 0.2;
         if (sPos) { 
             pXorR = sPos[0]; 
@@ -844,7 +849,7 @@
             py = sPos[1]; 
         }
         
-        const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.gt-fullscreen-active'));
+        const isFS = isFullscreen();
         const S = getDeviceScale(ch, false, false);
         const bHeight = isFS ? 38 * (S > 1.0 ? S * 0.5 : 1.0) : 26 * (S > 1.0 ? S * 0.75 : S);
         const tglWidth = Math.max(bHeight, btn.getBoundingClientRect().width); 
@@ -935,7 +940,7 @@
                 const dx = e.changedTouches[0].clientX - startX, dy = e.changedTouches[0].clientY - startY;
                 const uiRect = btn.parentNode.getBoundingClientRect(), bRect = btn.getBoundingClientRect();
                 
-                const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.gt-fullscreen-active'));
+                const isFS = isFullscreen();
                 const edgeGapX = isFS ? 35 : 4;
                 const edgeGapY = isFS ? 5 : 4;
                 
@@ -987,7 +992,7 @@
     };
 
     GM_registerMenuCommand(i18n.menuCopy, () => {
-        const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement || document.querySelector('.gt-fullscreen-active');
+        const fsEl = getFullscreenEl() || document.querySelector('.gt-fullscreen-active');
         if (window.top !== window && !fsEl) return;
         if (window.top === window && fsEl && fsEl.tagName === 'IFRAME') return;
 
@@ -1048,20 +1053,27 @@
     const openSettingsPanel = () => {
         if (document.getElementById('gt-settings-overlay')) return;
 
-        const fsEl = document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement || document.querySelector('.gt-fullscreen-active');
+        const fsEl = getFullscreenEl() || document.querySelector('.gt-fullscreen-active');
         if (window.top !== window && !fsEl) return; 
         if (window.top === window && fsEl && fsEl.tagName === 'IFRAME') return; 
 
         const host = getTopHost();
-        const pbSites = GM_getValue('gt_pb_sites', {});
-        const isPbSpec = !!pbSites[host];
+        // 存储形状校验：数据损坏/旧版本格式异常时回退默认值，保证面板能打开
+        const asMap = (v) => (v && typeof v === 'object' && !Array.isArray(v)) ? v : {};
+        const asColor = (v) => (typeof v === 'string' && /^#[0-9a-fA-F]{6}$/.test(v)) ? v : CFG.progressBarColor;
+        const asOpacity = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.max(0.1, Math.min(1, n)) : 0.9; };
+        const asCol = (v) => { const n = parseInt(v); return (n >= 0 && n <= 6) ? n : 0; };
+        const pbSites = asMap(GM_getValue('gt_pb_sites', {}));
+        const pbSpec = asMap(pbSites[host]);
+        const isPbSpec = !!pbSites[host] && typeof pbSites[host] === 'object';
         let pbHistory = GM_getValue('gt_pb_history', []);
+        pbHistory = Array.isArray(pbHistory) ? pbHistory.filter(h => h && typeof h.c === 'string' && /^#[0-9a-fA-F]{6}$/.test(h.c) && Number.isFinite(Number(h.o))).map(h => ({ c: h.c, o: asOpacity(h.o) })) : [];
         
         const defaultGes = { tapPause: true, dblSeek: true, dblFs: true, long: true, swpSeek: true, swpVol: true, swpBri: true, pinch: true };
-        const gGes = { ...defaultGes, ...GM_getValue('gt_gestures_global', defaultGes) };
-        const sGesMap = GM_getValue('gt_gestures_sites', {});
+        const gGes = { ...defaultGes, ...asMap(GM_getValue('gt_gestures_global', defaultGes)) };
+        const sGesMap = asMap(GM_getValue('gt_gestures_sites', {}));
         const isGesSpec = !!sGesMap[host];
-        const activeGes = isGesSpec ? { ...defaultGes, ...sGesMap[host] } : gGes;
+        const activeGes = isGesSpec ? { ...defaultGes, ...asMap(sGesMap[host]) } : gGes;
 
         const originalState = {
             resume: GM_getValue('gt_resume_playback', true),
@@ -1073,16 +1085,16 @@
             margin: getSiteMargin(),
             pbWin: GM_getValue('gt_pb_windowed', true),
             pbFs: GM_getValue('gt_pb_fullscreen', true),
-            pbColor: isPbSpec ? pbSites[host].color : GM_getValue('gt_pb_color', CFG.progressBarColor),
-            pbOpacity: isPbSpec ? pbSites[host].opacity : GM_getValue('gt_pb_opacity', 0.9),
+            pbColor: asColor(isPbSpec ? pbSpec.color : GM_getValue('gt_pb_color', CFG.progressBarColor)),
+            pbOpacity: asOpacity(isPbSpec ? pbSpec.opacity : GM_getValue('gt_pb_opacity', 0.9)),
             pbSiteOnly: isPbSpec,
             gesSiteOnly: isGesSpec,
             ges: { ...activeGes },
-            colL: GM_getValue('gt_col_l', 0),
-            colR: GM_getValue('gt_col_r', 0)
+            colL: asCol(GM_getValue('gt_col_l', 0)),
+            colR: asCol(GM_getValue('gt_col_r', 0))
         };
         
-        const sFloatMap = GM_getValue('gt_float_sites', {});
+        const sFloatMap = asMap(GM_getValue('gt_float_sites', {}));
         const isFloatSpec = !!sFloatMap[host];
         originalState.floatSiteOnly = isFloatSpec;
         originalState.floatIcons = [...getActiveFloatIcons()];
@@ -1093,7 +1105,6 @@
 
         const overlay = document.createElement('div');
         overlay.id = 'gt-settings-overlay';
-        overlay.style.cssText = 'position:fixed;top:0;left:0;width:100vw;height:100vh;z-index:2147483647;background:rgba(0,0,0,0.1);display:flex;align-items:center;justify-content:center;';
 
         const style = document.createElement('style');
         style.textContent = `
@@ -1203,7 +1214,7 @@
                 </div>
 
                 <div class="gt-view" id="view-pb">
-                    <div class="gt-view-header"><div class="gt-panel-title">${i18n.lblPbSettings.replace('🎨 ', '')}</div></div>
+                    <div class="gt-view-header"><div class="gt-panel-title">${(i18n.lblPbSettings || '').replace('🎨 ', '')}</div></div>
                     <div class="gt-scroll-area">
                         <div class="gt-group" style="margin-bottom: 10px;">
                             <div class="gt-group-lbl">${i18n.groupGlobal}</div>
@@ -1232,11 +1243,11 @@
                 </div>
 
                 <div class="gt-view" id="view-ges">
-                    <div class="gt-view-header"><div class="gt-panel-title">${i18n.lblGesSettings.replace('✋ ', '')}</div></div>
+                    <div class="gt-view-header"><div class="gt-panel-title">${(i18n.lblGesSettings || '').replace('✋ ', '')}</div></div>
                     <div class="gt-scroll-area">
                         <div class="gt-group" style="margin-bottom: 10px;">
                             <div class="gt-group-lbl">${i18n.groupSite}</div>
-                            <div class="gt-row" style="margin-bottom: 0;"><span>${i18n.lblPbSiteOnly}</span><label class="gt-toggle"><input type="checkbox" id="ui-ges-site" ${draftState.gesSiteOnly ? 'checked' : ''}><span class="gt-slider"></span></label></div>
+                            <div class="gt-row" style="margin-bottom: 0;"><span>${i18n.lblGesSiteOnly || i18n.lblPbSiteOnly}</span><label class="gt-toggle"><input type="checkbox" id="ui-ges-site" ${draftState.gesSiteOnly ? 'checked' : ''}><span class="gt-slider"></span></label></div>
                         </div>
                         <div class="gt-group" style="margin-bottom: 20px;">
                             <div class="gt-row"><span>${i18n.lblGesTapPause}</span><label class="gt-toggle"><input type="checkbox" id="ui-ges-tapPause" ${draftState.ges.tapPause ? 'checked' : ''}><span class="gt-slider"></span></label></div>
@@ -1258,7 +1269,7 @@
                 </div>
 
                 <div class="gt-view" id="view-float">
-                    <div class="gt-view-header"><div class="gt-panel-title">${i18n.lblFloatSettings.replace('🪟 ', '')}</div></div>
+                    <div class="gt-view-header"><div class="gt-panel-title">${(i18n.lblFloatSettings || '').replace('🪟 ', '')}</div></div>
                     <div class="gt-scroll-area">
                         <div class="gt-group" style="margin-bottom: 10px;">
                             <div class="gt-group-lbl">${i18n.groupSite}</div>
@@ -1287,7 +1298,7 @@
         overlay.appendChild(style);
         overlay.appendChild(dialog);
         
-        const topEl = document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.gt-fullscreen-active') || document.documentElement || document.body;
+        const topEl = getFullscreenEl() || document.querySelector('.gt-fullscreen-active') || document.documentElement || document.body;
         topEl.appendChild(overlay);
 
         broadcastMsg({ type: 'gt_force_show_ui', show: true });
@@ -1328,11 +1339,18 @@
         dialog.querySelector('#ui-float-site').addEventListener('change', e => { draftState.floatSiteOnly = e.target.checked; });
 
 
-        const pushPbState = () => {
+        const pushPbStateNow = () => {
             dialog.style.setProperty('--gt-pb-color', draftState.pbColor);
             dialog.querySelector('#ui-pb-swatches').innerHTML = TT(renderSwatches());
-            bindSwatchEvents(); 
+            bindSwatchEvents();
             broadcastMsg({ type: 'gt_pb_update', win: draftState.pbWin, fs: draftState.pbFs, color: draftState.pbColor, opacity: draftState.pbOpacity });
+        };
+        // 滑杆/取色 input 高频触发：draft 值即时更新（保存不丢尾值），重渲染+广播按帧合并
+        let _pbPushScheduled = false;
+        const pushPbState = () => {
+            if (_pbPushScheduled) return;
+            _pbPushScheduled = true;
+            requestAnimationFrame(() => { _pbPushScheduled = false; pushPbStateNow(); });
         };
 
         dialog.querySelector('#ui-col-l').addEventListener('change', (e) => { draftState.colL = parseInt(e.target.value); updateToggleText(targetV); broadcastMsg({ type: 'gt_col_update' }); });
@@ -1378,11 +1396,15 @@
 
         const marginSlider = dialog.querySelector('#ui-margin');
         const marginVal = dialog.querySelector('#ui-margin-val');
+        let _marginBroadcastScheduled = false;
         marginSlider.addEventListener('input', (e) => {
             draftState.margin = parseInt(e.target.value);
             marginVal.innerText = draftState.margin;
             document.documentElement.style.setProperty('--gt-margin-x', draftState.margin + 'px', 'important');
-            broadcastMsg({ type: 'gt_margin_update', val: draftState.margin, save: false });
+            if (!_marginBroadcastScheduled) {
+                _marginBroadcastScheduled = true;
+                requestAnimationFrame(() => { _marginBroadcastScheduled = false; broadcastMsg({ type: 'gt_margin_update', val: draftState.margin, save: false }); });
+            }
         });
 
         ['tapPause', 'dblSeek', 'dblFs', 'long', 'swpSeek', 'swpVol', 'swpBri', 'pinch'].forEach(k => {
@@ -1390,7 +1412,9 @@
         });
         dialog.querySelector('#ui-ges-site').addEventListener('change', e => { draftState.gesSiteOnly = e.target.checked; });
 
+        let panelClosed = false; // click+touchend 双绑防重复保存/回滚
         const closeAndRevert = () => {
+            if (panelClosed) return; panelClosed = true;
             toggleAdBlockStyles(originalState.adblock);
             broadcastMsg({ type: 'gt_xmode_update', val: originalState.xmode });
             document.documentElement.style.setProperty('--gt-margin-x', originalState.margin + 'px', 'important');
@@ -1408,6 +1432,7 @@
         };
 
         const saveAndClose = () => {
+            if (panelClosed) return; panelClosed = true;
             GM_setValue('gt_resume_playback', draftState.resume);
             GM_setValue('gt_block_ads', draftState.adblock);
             GM_setValue('gt_vol_boost', draftState.boost);
@@ -1460,12 +1485,16 @@
             GM_setValue('gt_pb_history', pbHistory);
 
             applyBufferSetting();
-            isAmbientEnabled = draftState.ambient;
             invalidateCfgCache(); // 设置已落盘，失效全部配置缓存（含手势），本 frame 立即生效
             applyXModeCss();
             // margin 已在上面 setSiteMargin 落盘，广播只通知各 frame 刷新 CSS 变量，不再让消息处理写存储
             broadcastMsg({ type: 'gt_margin_update', val: draftState.margin, save: false });
-            
+            // 保存后补发全套最终值：预览期间错过消息的 frame 也与存储一致
+            broadcastMsg({ type: 'gt_pb_update', win: draftState.pbWin, fs: draftState.pbFs, color: draftState.pbColor, opacity: draftState.pbOpacity });
+            broadcastMsg({ type: 'gt_xmode_update', val: draftState.xmode });
+            broadcastMsg({ type: 'gt_ambient_update', val: draftState.ambient });
+            broadcastMsg({ type: 'gt_col_update' });
+
             broadcastMsg({ type: 'gt_force_show_ui', show: false });
             overlay.remove();
             
@@ -1501,92 +1530,86 @@
         }
     };
 
-    const getUICss = (S, uid, isNativeFull = false) => {
-        const TS = S > 1.0 ? S * 0.75 : S;  
-        const FS = S > 1.0 ? S * 0.5 : 1.0; 
-        const nativeProgStyle = isNativeFull ? `height: 4px !important; bottom: env(safe-area-inset-bottom, 2px) !important;` : ``;
+    // 全局静态 UI 样式表：只注入一份（文档级 GM_addStyle；Shadow DOM 内由 buildUI 注入同一份文本）。
+    // 缩放尺寸全部走 CSS 变量 --gt-scale/--gt-ts/--gt-fs（applyFixedScale 按视频设置），选择器用双类提高特异性以替代原 #uid。
+    const GT_UI_CSS = `
+        .gt-ui-layer.gt-ui-layer { position: absolute !important; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none !important; z-index: 2147483647 !important; }
+        .gt-ui-layer.gt-ui-layer .gt-mini-progress { position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: rgba(255,255,255,0.15); z-index: 2147483640; pointer-events: none; overflow: hidden; transition: height 0.2s, opacity 0.3s; box-shadow: 0 -1px 1px rgba(0,0,0,0.2); opacity: var(--gt-pb-opacity, 0.9) !important; display: var(--gt-pb-display-w, block) !important; }
+        .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-ab-marker-a, .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-ab-marker-b { position: absolute; top: -1px; width: 3px; height: calc(100% + 2px); background: var(--gt-ab-color, #00FFCC) !important; border-radius: 2px; z-index: 30; pointer-events: none; box-shadow: 0 0 6px var(--gt-ab-color, #00FFCC) !important; transition: left 0.1s; }
+        
+        .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-buffer { position: absolute; height: 100%; left: 0; top: 0; width: 0%; transition: width 0.2s linear; z-index: 15; background: rgba(255,255,255,0.4) !important; border-right: 1px solid rgba(255,255,255,0.9); box-shadow: 1px 0 3px rgba(0,0,0,0.5); pointer-events: none; }
+        .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-fill { position: relative; height: 100%; width: 0%; transition: width 0.1s linear; z-index: 20; background: var(--gt-pb-color, #FF6699) !important; box-shadow: 0 0 4px var(--gt-pb-color, #FF6699) !important; }
+        .gt-ui-layer.gt-ui-layer .gt-mini-progress .gt-seek-marker { position: absolute; top: -1px; width: 2px; height: calc(100% + 2px); background: #fff !important; z-index: 25; pointer-events: none; box-shadow: 0 0 6px #fff !important; transition: left 0.1s, opacity 0.2s; }
 
-        const offX = `calc(${10 * S}px + var(--gt-margin-x, 0px))`;
-        const fsOffX = `calc(20px + var(--gt-margin-x, 0px))`;
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-mini-progress, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-mini-progress { height: 3px !important; display: var(--gt-pb-display-f, block) !important; }
+        
+        .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2147483645; background: rgba(0,0,0,0); touch-action: none; display: none; pointer-events: auto; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-lock-shield, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-lock-shield { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; }
+        
+        .gt-ui-layer.gt-ui-layer .gt-btn-base { position: absolute; width: calc(var(--gt-scale, 1) * 26px); height: calc(var(--gt-scale, 1) * 26px); display: flex; align-items: center; justify-content: center; z-index: 2147483647; opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.15s ease; border: none; background: transparent; color: rgba(255, 255, 255, 0.95); filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.8)); }
+        .gt-ui-layer.gt-ui-layer .gt-btn-base * { pointer-events: none !important; }
+        .gt-ui-layer.gt-ui-layer .gt-btn-base svg { width: calc(var(--gt-scale, 1) * 15px); height: calc(var(--gt-scale, 1) * 15px); transition: all 0.2s ease; transform-origin: center center; fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
+        .gt-ui-layer.gt-ui-layer .gt-btn-base svg * { fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
+        
+        .gt-ui-layer.gt-ui-layer .gt-btn-base span { white-space: nowrap !important; display: inline-block; padding: 0 2px; min-width: max-content; font-size: calc(var(--gt-scale, 1) * 11px); font-weight: 800; font-family: system-ui; letter-spacing: 0.5px; transform-origin: center center; }
+        
+        .gt-ui-layer.gt-ui-layer.gt-ui-visible .gt-btn-base { opacity: 0.65 !important; pointer-events: auto !important; }
+        .gt-ui-layer.gt-ui-layer.gt-ui-arming .gt-btn-base { pointer-events: none !important; }
+        .gt-ui-layer.gt-ui-layer.gt-ui-visible .gt-btn-base.hidden-by-state { display: none !important; pointer-events: none !important; }
+        
+        .gt-ui-layer.gt-ui-layer:not(.gt-ui-visible) .gt-info-mode { opacity: 0.3 !important; pointer-events: auto !important; }
+        .gt-ui-layer.gt-ui-layer .gt-btn-base:active { opacity: 0.9 !important; color: #fff; }
+        .gt-ui-layer.gt-ui-layer.gt-force-show .gt-btn-base { opacity: 0.8 !important; pointer-events: none !important; }
+        
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn { position: absolute; width: auto !important; height: calc(var(--gt-scale, 1) * 26px); min-width: calc(var(--gt-scale, 1) * 26px); padding: 0 calc(var(--gt-scale, 1) * 8px); border-radius: 99px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; z-index: 2147483647; touch-action: none; color: #fff; pointer-events: auto !important; box-sizing: border-box; transition: opacity 0.3s; }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn svg { width: calc(var(--gt-scale, 1) * 15px); height: calc(var(--gt-scale, 1) * 15px); }
+        .gt-ui-layer.gt-ui-layer .gt-toggle-btn span { font-size: calc(var(--gt-scale, 1) * 11px); font-weight: 800; font-family: system-ui; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap !important; padding: 0 !important; }
+        .gt-ui-layer.gt-ui-layer .gt-info-mode { background: transparent !important; color: #fff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.8); border: none !important; }
+        .gt-ui-layer.gt-ui-layer .gt-classic-mode { background: transparent !important; color: #fff !important; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); border: none !important; }
+        
+        .gt-ui-layer.gt-ui-layer:not(.gt-ui-visible) .gt-classic-mode { opacity: 0 !important; pointer-events: none !important; }
+        
+        .gt-ui-layer.gt-ui-layer .gt-rotate-btn { top: calc(var(--gt-scale, 1) * 10px); left: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); }
+        .gt-ui-layer.gt-ui-layer .gt-seek-mode-btn { top: calc(var(--gt-scale, 1) * 10px); left: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); }
+        .gt-ui-layer.gt-ui-layer .gt-seek-val-btn { top: calc(var(--gt-scale, 1) * 38px); left: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); }
+        .gt-ui-layer.gt-ui-layer .gt-fit-btn { top: calc(var(--gt-scale, 1) * 66px); left: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); }
+        .gt-ui-layer.gt-ui-layer .gt-shot-btn { top: calc(var(--gt-scale, 1) * 94px); left: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); }
+        
+        .gt-ui-layer.gt-ui-layer .gt-reset-speed-btn { top: calc(var(--gt-scale, 1) * 122px); left: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); width: auto !important; padding: 0 calc(var(--gt-scale, 1) * 4px); }
+        .gt-ui-layer.gt-ui-layer .gt-ab-btn { top: calc(var(--gt-scale, 1) * 10px); left: calc(calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)) + calc(var(--gt-scale, 1) * 36px)); width: calc(var(--gt-scale, 1) * 36px) !important; padding: 0 !important; }
+        .gt-ui-layer.gt-ui-layer .gt-abc-btn { top: calc(var(--gt-scale, 1) * 10px); left: calc(calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)) + calc(var(--gt-scale, 1) * 76px)); width: calc(var(--gt-scale, 1) * 28px) !important; padding: 0 !important; }
 
-        return `
-        #${uid} { position: absolute !important; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none !important; z-index: 2147483647 !important; }
-        #${uid} .gt-mini-progress { position: absolute; bottom: 0; left: 0; width: 100%; height: 2px; background: rgba(255,255,255,0.15); z-index: 2147483640; pointer-events: none; overflow: hidden; transition: height 0.2s, opacity 0.3s; box-shadow: 0 -1px 1px rgba(0,0,0,0.2); ${nativeProgStyle} opacity: var(--gt-pb-opacity, 0.9) !important; display: var(--gt-pb-display-w, block) !important; }
-        #${uid} .gt-mini-progress .gt-ab-marker-a, #${uid} .gt-mini-progress .gt-ab-marker-b { position: absolute; top: -1px; width: 3px; height: calc(100% + 2px); background: var(--gt-ab-color, #00FFCC) !important; border-radius: 2px; z-index: 30; pointer-events: none; box-shadow: 0 0 6px var(--gt-ab-color, #00FFCC) !important; transition: left 0.1s; }
+        .gt-ui-layer.gt-ui-layer .gt-xmode-btn { display: none; }
+        .gt-ui-layer.gt-ui-layer .gt-pip-btn { top: calc(var(--gt-scale, 1) * 10px); right: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); }
+        .gt-ui-layer.gt-ui-layer .gt-lock-btn { top: calc(50% - calc(var(--gt-scale, 1) * 32px)); right: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); transform: translateY(-50%); }
+        .gt-ui-layer.gt-ui-layer .gt-mode-btn { top: calc(50% + calc(var(--gt-scale, 1) * 32px)); right: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); transform: translateY(-50%); }
+        .gt-ui-layer.gt-ui-layer .gt-reset-zoom-btn { top: calc(50% + calc(var(--gt-scale, 1) * 62px)); right: calc(var(--gt-scale, 1) * 10px + var(--gt-margin-x, 0px)); transform: translateY(-50%); }
         
-        #${uid} .gt-mini-progress .gt-buffer { position: absolute; height: 100%; left: 0; top: 0; width: 0%; transition: width 0.2s linear; z-index: 15; background: rgba(255,255,255,0.4) !important; border-right: 1px solid rgba(255,255,255,0.9); box-shadow: 1px 0 3px rgba(0,0,0,0.5); pointer-events: none; }
-        #${uid} .gt-mini-progress .gt-fill { position: relative; height: 100%; width: 0%; transition: width 0.1s linear; z-index: 20; background: var(--gt-pb-color, ${CFG.progressBarColor}) !important; box-shadow: 0 0 4px var(--gt-pb-color, ${CFG.progressBarColor}) !important; }
-        #${uid} .gt-mini-progress .gt-seek-marker { position: absolute; top: -1px; width: 2px; height: calc(100% + 2px); background: #fff !important; z-index: 25; pointer-events: none; box-shadow: 0 0 6px #fff !important; transition: left 0.1s, opacity 0.2s; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-btn-base, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-btn-base { width: calc(var(--gt-fs, 1) * 38px) !important; height: calc(var(--gt-fs, 1) * 38px) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer.gt-ui-visible .gt-btn-base, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer.gt-ui-visible .gt-btn-base { opacity: 0.5 !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer:not(.gt-ui-visible) .gt-info-mode, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer:not(.gt-ui-visible) .gt-info-mode { opacity: 0.3 !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-btn-base svg, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-btn-base svg { width: calc(var(--gt-fs, 1) * 22px) !important; height: calc(var(--gt-fs, 1) * 22px) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-btn-base span, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-btn-base span { font-size: calc(var(--gt-fs, 1) * 14px) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-toggle-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-toggle-btn { min-width: calc(var(--gt-fs, 1) * 38px) !important; padding: 0 calc(var(--gt-fs, 1) * 12px) !important; }
+        
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-rotate-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-rotate-btn { top: 20px !important; left: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-seek-mode-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-seek-mode-btn { top: calc(20px + calc(var(--gt-fs, 1) * 48px)) !important; left: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-seek-val-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-seek-val-btn { top: calc(20px + calc(var(--gt-fs, 1) * 96px)) !important; left: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-fit-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-fit-btn { top: calc(20px + calc(var(--gt-fs, 1) * 144px)) !important; left: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-shot-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-shot-btn { top: calc(20px + calc(var(--gt-fs, 1) * 192px)) !important; left: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-copy-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-copy-btn { top: calc(20px + calc(var(--gt-fs, 1) * 240px)) !important; left: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-reset-speed-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-reset-speed-btn { top: calc(20px + calc(var(--gt-fs, 1) * 288px)) !important; left: calc(20px + var(--gt-margin-x, 0px)) !important; padding: 0 8px !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-ab-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-ab-btn { top: 20px !important; left: calc(calc(20px + var(--gt-margin-x, 0px)) + calc(var(--gt-fs, 1) * 48px)) !important; width: calc(var(--gt-fs, 1) * 48px) !important; padding: 0 !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-abc-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-abc-btn { top: 20px !important; left: calc(calc(20px + var(--gt-margin-x, 0px)) + calc(var(--gt-fs, 1) * 102px)) !important; width: calc(var(--gt-fs, 1) * 36px) !important; padding: 0 !important; }
 
-        :fullscreen #${uid} .gt-mini-progress, .gt-fullscreen-active #${uid} .gt-mini-progress { height: 3px !important; display: var(--gt-pb-display-f, block) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-xmode-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-xmode-btn { display: flex !important; top: calc(20px + calc(var(--gt-fs, 1) * 48px)) !important; right: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-pip-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-pip-btn { top: 20px !important; right: calc(20px + var(--gt-margin-x, 0px)) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-lock-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-lock-btn { top: calc(50% - calc(var(--gt-fs, 1) * 35px)) !important; right: calc(20px + var(--gt-margin-x, 0px)) !important; transform: translateY(-50%) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-mode-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-mode-btn { top: calc(50% + calc(var(--gt-fs, 1) * 35px)) !important; right: calc(20px + var(--gt-margin-x, 0px)) !important; transform: translateY(-50%) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-reset-zoom-btn, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-reset-zoom-btn { top: calc(50% + calc(var(--gt-fs, 1) * 75px)) !important; right: calc(20px + var(--gt-margin-x, 0px)) !important; transform: translateY(-50%) !important; }
         
-        #${uid} .gt-lock-shield { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 2147483645; background: rgba(0,0,0,0); touch-action: none; display: none; pointer-events: auto; }
-        :fullscreen #${uid} .gt-lock-shield, .gt-fullscreen-active #${uid} .gt-lock-shield { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100vh !important; height: 100dvh !important; }
-        
-        #${uid} .gt-btn-base { position: absolute; width: ${26 * S}px; height: ${26 * S}px; display: flex; align-items: center; justify-content: center; z-index: 2147483647; opacity: 0; pointer-events: none; transition: opacity 0.3s ease, transform 0.15s ease; border: none; background: transparent; color: rgba(255, 255, 255, 0.95); filter: drop-shadow(0px 2px 4px rgba(0,0,0,0.8)); }
-        #${uid} .gt-btn-base * { pointer-events: none !important; }
-        #${uid} .gt-btn-base svg { width: ${15 * S}px; height: ${15 * S}px; transition: all 0.2s ease; transform-origin: center center; fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
-        #${uid} .gt-btn-base svg * { fill: none !important; stroke: currentColor !important; stroke-width: 2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
-        
-        #${uid} .gt-btn-base span { white-space: nowrap !important; display: inline-block; padding: 0 2px; min-width: max-content; font-size: ${11 * S}px; font-weight: 800; font-family: system-ui; letter-spacing: 0.5px; transform-origin: center center; }
-        
-        #${uid}.gt-ui-visible .gt-btn-base { opacity: 0.65 !important; pointer-events: auto !important; }
-        #${uid}.gt-ui-arming .gt-btn-base { pointer-events: none !important; }
-        #${uid}.gt-ui-visible .gt-btn-base.hidden-by-state { display: none !important; pointer-events: none !important; }
-        
-        #${uid}:not(.gt-ui-visible) .gt-info-mode { opacity: 0.3 !important; pointer-events: auto !important; }
-        #${uid} .gt-btn-base:active { opacity: 0.9 !important; color: #fff; }
-        #${uid}.gt-force-show .gt-btn-base { opacity: 0.8 !important; pointer-events: none !important; }
-        
-        #${uid} .gt-toggle-btn { position: absolute; width: auto !important; height: ${26 * S}px; min-width: ${26 * S}px; padding: 0 ${8 * S}px; border-radius: 99px; background: rgba(0,0,0,0.4); border: 1px solid rgba(255,255,255,0.15); display: flex; align-items: center; justify-content: center; z-index: 2147483648; touch-action: none; color: #fff; pointer-events: auto !important; box-sizing: border-box; transition: opacity 0.3s; }
-        #${uid} .gt-toggle-btn svg { width: ${15 * S}px; height: ${15 * S}px; }
-        #${uid} .gt-toggle-btn span { font-size: ${11 * S}px; font-weight: 800; font-family: system-ui; font-variant-numeric: tabular-nums; line-height: 1; white-space: nowrap !important; padding: 0 !important; }
-        #${uid} .gt-info-mode { background: transparent !important; color: #fff !important; text-shadow: 0 1px 2px rgba(0,0,0,0.8); border: none !important; }
-        #${uid} .gt-classic-mode { background: transparent !important; color: #fff !important; filter: drop-shadow(0 1px 2px rgba(0,0,0,0.8)); border: none !important; }
-        
-        #${uid}:not(.gt-ui-visible) .gt-classic-mode { opacity: 0 !important; pointer-events: none !important; }
-        
-        #${uid} .gt-rotate-btn { top: ${10 * S}px; left: ${offX}; }
-        #${uid} .gt-seek-mode-btn { top: ${10 * S}px; left: ${offX}; }
-        #${uid} .gt-seek-val-btn { top: ${(10 + 28) * S}px; left: ${offX}; }
-        #${uid} .gt-fit-btn { top: ${(10 + 56) * S}px; left: ${offX}; }
-        #${uid} .gt-shot-btn { top: ${(10 + 84) * S}px; left: ${offX}; }
-        
-        #${uid} .gt-reset-speed-btn { top: ${(10 + 112) * S}px; left: ${offX}; width: auto !important; padding: 0 ${4 * S}px; }
-        #${uid} .gt-ab-btn { top: ${10 * S}px; left: calc(${offX} + ${36 * S}px); width: ${36 * S}px !important; padding: 0 !important; }
-        #${uid} .gt-abc-btn { top: ${10 * S}px; left: calc(${offX} + ${(36 + 40) * S}px); width: ${28 * S}px !important; padding: 0 !important; }
-
-        #${uid} .gt-xmode-btn { display: none; }
-        #${uid} .gt-pip-btn { top: ${10 * S}px; right: ${offX}; }
-        #${uid} .gt-lock-btn { top: calc(50% - ${32 * S}px); right: ${offX}; transform: translateY(-50%); }
-        #${uid} .gt-mode-btn { top: calc(50% + ${32 * S}px); right: ${offX}; transform: translateY(-50%); }
-        #${uid} .gt-reset-zoom-btn { top: calc(50% + ${62 * S}px); right: ${offX}; transform: translateY(-50%); }
-        
-        :fullscreen #${uid} .gt-btn-base, .gt-fullscreen-active #${uid} .gt-btn-base { width: ${38 * FS}px !important; height: ${38 * FS}px !important; }
-        :fullscreen #${uid}.gt-ui-visible .gt-btn-base, .gt-fullscreen-active #${uid}.gt-ui-visible .gt-btn-base { opacity: 0.5 !important; }
-        :fullscreen #${uid}:not(.gt-ui-visible) .gt-info-mode, .gt-fullscreen-active #${uid}:not(.gt-ui-visible) .gt-info-mode { opacity: 0.3 !important; }
-        :fullscreen #${uid} .gt-btn-base svg, .gt-fullscreen-active #${uid} .gt-btn-base svg { width: ${22 * FS}px !important; height: ${22 * FS}px !important; }
-        :fullscreen #${uid} .gt-btn-base span, .gt-fullscreen-active #${uid} .gt-btn-base span { font-size: ${14 * FS}px !important; }
-        :fullscreen #${uid} .gt-toggle-btn, .gt-fullscreen-active #${uid} .gt-toggle-btn { min-width: ${38 * FS}px !important; padding: 0 ${12 * FS}px !important; }
-        
-        :fullscreen #${uid} .gt-rotate-btn, .gt-fullscreen-active #${uid} .gt-rotate-btn { top: 20px !important; left: ${fsOffX} !important; }
-        :fullscreen #${uid} .gt-seek-mode-btn, .gt-fullscreen-active #${uid} .gt-seek-mode-btn { top: calc(20px + ${48 * FS}px) !important; left: ${fsOffX} !important; }
-        :fullscreen #${uid} .gt-seek-val-btn, .gt-fullscreen-active #${uid} .gt-seek-val-btn { top: calc(20px + ${96 * FS}px) !important; left: ${fsOffX} !important; }
-        :fullscreen #${uid} .gt-fit-btn, .gt-fullscreen-active #${uid} .gt-fit-btn { top: calc(20px + ${144 * FS}px) !important; left: ${fsOffX} !important; }
-        :fullscreen #${uid} .gt-shot-btn, .gt-fullscreen-active #${uid} .gt-shot-btn { top: calc(20px + ${192 * FS}px) !important; left: ${fsOffX} !important; }
-        :fullscreen #${uid} .gt-copy-btn, .gt-fullscreen-active #${uid} .gt-copy-btn { top: calc(20px + ${240 * FS}px) !important; left: ${fsOffX} !important; }
-        
-        :fullscreen #${uid} .gt-reset-speed-btn, .gt-fullscreen-active #${uid} .gt-reset-speed-btn { top: calc(20px + ${288 * FS}px) !important; left: ${fsOffX} !important; padding: 0 8px !important; }
-        :fullscreen #${uid} .gt-ab-btn, .gt-fullscreen-active #${uid} .gt-ab-btn { top: 20px !important; left: calc(${fsOffX} + ${48 * FS}px) !important; width: ${48 * FS}px !important; padding: 0 !important; }
-        :fullscreen #${uid} .gt-abc-btn, .gt-fullscreen-active #${uid} .gt-abc-btn { top: 20px !important; left: calc(${fsOffX} + ${(48 + 54) * FS}px) !important; width: ${36 * FS}px !important; padding: 0 !important; }
-
-        :fullscreen #${uid} .gt-xmode-btn, .gt-fullscreen-active #${uid} .gt-xmode-btn { display: flex !important; top: calc(20px + ${48 * FS}px) !important; right: ${fsOffX} !important; }
-        :fullscreen #${uid} .gt-pip-btn, .gt-fullscreen-active #${uid} .gt-pip-btn { top: 20px !important; right: ${fsOffX} !important; }
-        :fullscreen #${uid} .gt-lock-btn, .gt-fullscreen-active #${uid} .gt-lock-btn { top: calc(50% - ${35 * FS}px) !important; right: ${fsOffX} !important; transform: translateY(-50%) !important; }
-        :fullscreen #${uid} .gt-mode-btn, .gt-fullscreen-active #${uid} .gt-mode-btn { top: calc(50% + ${35 * FS}px) !important; right: ${fsOffX} !important; transform: translateY(-50%) !important; }
-        :fullscreen #${uid} .gt-reset-zoom-btn, .gt-fullscreen-active #${uid} .gt-reset-zoom-btn { top: calc(50% + ${75 * FS}px) !important; right: ${fsOffX} !important; transform: translateY(-50%) !important; }
-        
-        #${uid} .gt-seek-msg { 
+        .gt-ui-layer.gt-ui-layer .gt-seek-msg { 
             position: absolute !important; top: 45% !important; 
             color: rgba(255, 255, 255, 0.95) !important; 
             z-index: 2147483647 !important; 
@@ -1596,84 +1619,85 @@
             flex-direction: row !important; 
             align-items: center !important; 
             justify-content: center !important; 
-            gap: ${6 * TS}px !important; 
+            gap: calc(var(--gt-ts, 1) * 6px) !important; 
             font-family: system-ui, -apple-system, sans-serif !important; 
             white-space: nowrap !important;
-            text-shadow: 0 0 ${10 * TS}px rgba(0,0,0,0.8) !important;
+            text-shadow: 0 0 calc(var(--gt-ts, 1) * 10px) rgba(0,0,0,0.8) !important;
         }
-        #${uid} .gt-seek-msg.left { left: 15%; transform: translateY(-50%); }
-        #${uid} .gt-seek-msg.right { right: 15%; transform: translateY(-50%); }
-        #${uid} .gt-seek-msg.show { opacity: 1; }
-        #${uid} .gt-seek-text { 
+        .gt-ui-layer.gt-ui-layer .gt-seek-msg.left { left: 15%; transform: translateY(-50%); }
+        .gt-ui-layer.gt-ui-layer .gt-seek-msg.right { right: 15%; transform: translateY(-50%); }
+        .gt-ui-layer.gt-ui-layer .gt-seek-msg.show { opacity: 1; }
+        .gt-ui-layer.gt-ui-layer .gt-seek-text { 
             display: inline-block !important; 
-            font-size: ${15 * TS}px !important; 
+            font-size: calc(var(--gt-ts, 1) * 15px) !important; 
             font-weight: 500 !important; 
             line-height: 1 !important; 
             vertical-align: middle !important;
         }
-        #${uid} .gt-arrows { 
+        .gt-ui-layer.gt-ui-layer .gt-arrows { 
             display: flex !important; 
             align-items: center !important; 
-            font-size: ${26 * TS}px !important; 
+            font-size: calc(var(--gt-ts, 1) * 26px) !important; 
             font-weight: 400 !important; 
-            line-height: ${15 * TS}px !important; 
-            height: ${15 * TS}px !important;
-            margin-top: ${-4 * TS}px !important; 
+            line-height: calc(var(--gt-ts, 1) * 15px) !important; 
+            height: calc(var(--gt-ts, 1) * 15px) !important;
+            margin-top: calc(var(--gt-ts, 1) * -4px) !important; 
         }
-        #${uid} .gt-arrows span { 
+        .gt-ui-layer.gt-ui-layer .gt-arrows span { 
             display: block !important; 
-            line-height: ${15 * TS}px !important; 
-            height: ${15 * TS}px !important;
+            line-height: calc(var(--gt-ts, 1) * 15px) !important; 
+            height: calc(var(--gt-ts, 1) * 15px) !important;
             vertical-align: middle !important;
         }
-        #${uid} .gt-toast { position: absolute; top: 10%; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.15); color: #fff; padding: ${4 * TS}px ${10 * TS}px; border-radius: ${4 * TS}px; font: 700 ${14 * TS}px system-ui; z-index: 2147483647; pointer-events: none; opacity: 0; transition: opacity 0.2s; text-shadow: 0 0 ${2 * TS}px #000; border: 1px solid rgba(255,255,255,0.05); }
-        #${uid} .gt-toast.show { opacity: 1; }
-        #${uid} .gt-rate-hud { position: absolute; top: 8%; left: 50%; transform: translate(-50%, 0); display: inline-flex; align-items: center; gap: ${5 * TS}px; padding: 0; background: transparent; border: none; box-shadow: none; color: rgba(255, 255, 255, 0.85); font: 700 ${12.5 * TS}px system-ui; z-index: 2147483647; pointer-events: none; opacity: 0; transition: opacity 0.18s ease, color 0.2s ease; white-space: nowrap; text-shadow: 0 0 ${4 * TS}px rgba(0, 0, 0, 0.85), 0 1px ${2 * TS}px rgba(0, 0, 0, 0.9); }
-        #${uid} .gt-rate-hud.show { opacity: 1; }
-        #${uid} .gt-rate-hud.is-locked { color: rgba(255, 255, 255, 0.95); }
-        #${uid} .gt-rate-hud .gt-rh-val { font-variant-numeric: tabular-nums; min-width: ${30 * TS}px; text-align: center; }
-        #${uid} .gt-rate-hud .gt-rh-sep { width: 1px; height: ${10 * TS}px; background: rgba(255, 255, 255, 0.35); box-shadow: 0 0 ${2 * TS}px rgba(0, 0, 0, 0.8); }
-        #${uid} .gt-rate-hud .gt-rh-hint { display: inline-flex; align-items: center; gap: ${3 * TS}px; font-size: ${11 * TS}px; font-weight: 600; opacity: 0.85; transition: color 0.2s ease, opacity 0.2s ease; }
-        #${uid} .gt-rate-hud.is-locked .gt-rh-hint { color: var(--gt-pb-color, ${CFG.progressBarColor}); opacity: 1; text-shadow: 0 0 ${4 * TS}px rgba(0, 0, 0, 0.95), 0 0 ${8 * TS}px var(--gt-pb-color, ${CFG.progressBarColor}); }
-        #${uid} .gt-rate-hud .gt-rh-ico { width: ${12 * TS}px; height: ${12 * TS}px; display: inline-flex; align-items: center; justify-content: center; filter: drop-shadow(0 1px ${2 * TS}px rgba(0, 0, 0, 0.85)); }
-        #${uid} .gt-rate-hud .gt-rh-ico svg { width: 100%; height: 100%; fill: none !important; stroke: currentColor !important; stroke-width: 2.2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
-        #${uid} .gt-rate-hud .gt-rh-ico svg * { fill: none !important; stroke: currentColor !important; stroke-width: 2.2 !important; }
-        #${uid} .gt-rate-hud .gt-rh-up { display: inline-block; font-size: ${11 * TS}px; line-height: 1; animation: gt-float-up 0.9s infinite ease-in-out; }
-        #${uid} .gt-rate-hud.is-locked .gt-rh-up { display: none; }
+        .gt-ui-layer.gt-ui-layer .gt-toast { position: absolute; top: 10%; left: 50%; transform: translateX(-50%); background: rgba(0,0,0,0.15); color: #fff; padding: calc(var(--gt-ts, 1) * 4px) calc(var(--gt-ts, 1) * 10px); border-radius: calc(var(--gt-ts, 1) * 4px); font: 700 calc(var(--gt-ts, 1) * 14px) system-ui; z-index: 2147483647; pointer-events: none; opacity: 0; transition: opacity 0.2s; text-shadow: 0 0 calc(var(--gt-ts, 1) * 2px) #000; border: 1px solid rgba(255,255,255,0.05); }
+        .gt-ui-layer.gt-ui-layer .gt-toast.show { opacity: 1; }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud { position: absolute; top: 8%; left: 50%; transform: translate(-50%, 0); display: inline-flex; align-items: center; gap: calc(var(--gt-ts, 1) * 5px); padding: 0; background: transparent; border: none; box-shadow: none; color: rgba(255, 255, 255, 0.85); font: 700 calc(var(--gt-ts, 1) * 12.5px) system-ui; z-index: 2147483647; pointer-events: none; opacity: 0; transition: opacity 0.18s ease, color 0.2s ease; white-space: nowrap; text-shadow: 0 0 calc(var(--gt-ts, 1) * 4px) rgba(0, 0, 0, 0.85), 0 1px calc(var(--gt-ts, 1) * 2px) rgba(0, 0, 0, 0.9); }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud.show { opacity: 1; }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud.is-locked { color: rgba(255, 255, 255, 0.95); }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-val { font-variant-numeric: tabular-nums; min-width: calc(var(--gt-ts, 1) * 30px); text-align: center; }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-sep { width: 1px; height: calc(var(--gt-ts, 1) * 10px); background: rgba(255, 255, 255, 0.35); box-shadow: 0 0 calc(var(--gt-ts, 1) * 2px) rgba(0, 0, 0, 0.8); }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-hint { display: inline-flex; align-items: center; gap: calc(var(--gt-ts, 1) * 3px); font-size: calc(var(--gt-ts, 1) * 11px); font-weight: 600; opacity: 0.85; transition: color 0.2s ease, opacity 0.2s ease; }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud.is-locked .gt-rh-hint { color: var(--gt-pb-color, #FF6699); opacity: 1; text-shadow: 0 0 calc(var(--gt-ts, 1) * 4px) rgba(0, 0, 0, 0.95), 0 0 calc(var(--gt-ts, 1) * 8px) var(--gt-pb-color, #FF6699); }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-ico { width: calc(var(--gt-ts, 1) * 12px); height: calc(var(--gt-ts, 1) * 12px); display: inline-flex; align-items: center; justify-content: center; filter: drop-shadow(0 1px calc(var(--gt-ts, 1) * 2px) rgba(0, 0, 0, 0.85)); }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-ico svg { width: 100%; height: 100%; fill: none !important; stroke: currentColor !important; stroke-width: 2.2 !important; stroke-linecap: round !important; stroke-linejoin: round !important; }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-ico svg * { fill: none !important; stroke: currentColor !important; stroke-width: 2.2 !important; }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-up { display: inline-block; font-size: calc(var(--gt-ts, 1) * 11px); line-height: 1; animation: gt-float-up 0.9s infinite ease-in-out; }
+        .gt-ui-layer.gt-ui-layer .gt-rate-hud.is-locked .gt-rh-up { display: none; }
         
-        :fullscreen #${uid} .gt-seek-msg, .gt-fullscreen-active #${uid} .gt-seek-msg { 
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-seek-msg, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-seek-msg { 
             top: 45% !important; 
-            gap: ${8 * FS}px !important; 
-            text-shadow: 0 0 ${10 * FS}px rgba(0,0,0,0.8), 0 0 ${4 * FS}px rgba(0,0,0,0.6), 0 ${2 * FS}px ${4 * FS}px rgba(0,0,0,0.5) !important; 
+            gap: calc(var(--gt-fs, 1) * 8px) !important; 
+            text-shadow: 0 0 calc(var(--gt-fs, 1) * 10px) rgba(0,0,0,0.8), 0 0 calc(var(--gt-fs, 1) * 4px) rgba(0,0,0,0.6), 0 calc(var(--gt-fs, 1) * 2px) calc(var(--gt-fs, 1) * 4px) rgba(0,0,0,0.5) !important; 
         }
         
-        :fullscreen #${uid} .gt-seek-text, .gt-fullscreen-active #${uid} .gt-seek-text { 
-            font-size: ${20 * FS}px !important; 
-            line-height: ${20 * FS}px !important;
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-seek-text, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-seek-text { 
+            font-size: calc(var(--gt-fs, 1) * 20px) !important; 
+            line-height: calc(var(--gt-fs, 1) * 20px) !important;
             vertical-align: middle !important;
         }
-        :fullscreen #${uid} .gt-arrows, .gt-fullscreen-active #${uid} .gt-arrows { 
-            font-size: ${30 * FS}px !important; 
-            line-height: ${20 * FS}px !important; 
-            height: ${20 * FS}px !important;
-            margin-top: ${-5 * FS}px !important; 
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-arrows, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-arrows { 
+            font-size: calc(var(--gt-fs, 1) * 30px) !important; 
+            line-height: calc(var(--gt-fs, 1) * 20px) !important; 
+            height: calc(var(--gt-fs, 1) * 20px) !important;
+            margin-top: calc(var(--gt-fs, 1) * -5px) !important; 
         }
-        :fullscreen #${uid} .gt-toast, .gt-fullscreen-active #${uid} .gt-toast { 
-            padding: ${4 * FS}px ${10 * FS}px !important; 
-            border-radius: ${4 * FS}px !important; 
-            font-size: ${14 * FS}px !important; 
-            text-shadow: 0 0 ${2 * FS}px #000 !important; 
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-toast, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-toast { 
+            padding: calc(var(--gt-fs, 1) * 4px) calc(var(--gt-fs, 1) * 10px) !important; 
+            border-radius: calc(var(--gt-fs, 1) * 4px) !important; 
+            font-size: calc(var(--gt-fs, 1) * 14px) !important; 
+            text-shadow: 0 0 calc(var(--gt-fs, 1) * 2px) #000 !important; 
         }
-        :fullscreen #${uid} .gt-rate-hud, .gt-fullscreen-active #${uid} .gt-rate-hud { gap: ${6 * FS}px !important; padding: 0 !important; font-size: ${14 * FS}px !important; text-shadow: 0 0 ${4 * FS}px rgba(0, 0, 0, 0.85), 0 1px ${2 * FS}px rgba(0, 0, 0, 0.9) !important; }
-        :fullscreen #${uid} .gt-rate-hud .gt-rh-hint, .gt-fullscreen-active #${uid} .gt-rate-hud .gt-rh-hint { font-size: ${12 * FS}px !important; gap: ${4 * FS}px !important; }
-        :fullscreen #${uid} .gt-rate-hud .gt-rh-ico, .gt-fullscreen-active #${uid} .gt-rate-hud .gt-rh-ico { width: ${14 * FS}px !important; height: ${14 * FS}px !important; }
-        :fullscreen #${uid} .gt-rate-hud .gt-rh-sep, .gt-fullscreen-active #${uid} .gt-rate-hud .gt-rh-sep { height: ${11 * FS}px !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-rate-hud, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-rate-hud { gap: calc(var(--gt-fs, 1) * 6px) !important; padding: 0 !important; font-size: calc(var(--gt-fs, 1) * 14px) !important; text-shadow: 0 0 calc(var(--gt-fs, 1) * 4px) rgba(0, 0, 0, 0.85), 0 1px calc(var(--gt-fs, 1) * 2px) rgba(0, 0, 0, 0.9) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-hint, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-hint { font-size: calc(var(--gt-fs, 1) * 12px) !important; gap: calc(var(--gt-fs, 1) * 4px) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-ico, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-ico { width: calc(var(--gt-fs, 1) * 14px) !important; height: calc(var(--gt-fs, 1) * 14px) !important; }
+        :fullscreen .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-sep, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-rate-hud .gt-rh-sep { height: calc(var(--gt-fs, 1) * 11px) !important; }
         
-        #${uid} .gt-col-hidden, :fullscreen #${uid} .gt-col-hidden, .gt-fullscreen-active #${uid} .gt-col-hidden { display: none !important; opacity: 0 !important; pointer-events: none !important; transform: scale(0) !important; z-index: -999 !important; }
-        `;
-    };
+        .gt-ui-layer.gt-ui-layer .gt-col-hidden, :fullscreen .gt-ui-layer.gt-ui-layer .gt-col-hidden, .gt-fullscreen-active .gt-ui-layer.gt-ui-layer .gt-col-hidden { display: none !important; opacity: 0 !important; pointer-events: none !important; transform: scale(0) !important; z-index: -999 !important; }
+                .gt-ui-layer.gt-ui-layer.gt-native-full .gt-mini-progress { height: 4px !important; bottom: env(safe-area-inset-bottom, 2px) !important; }
+        .gt-ui-layer.gt-ui-layer.gt-force-fixed { position: fixed !important; top: 0 !important; left: 0 !important; width: 100vw !important; height: 100dvh !important; }
+`;
 
-    GM_addStyle(`
+    GM_addStyle(GT_UI_CSS + `
         :fullscreen { background-color: #000 !important; --gt-touch-action: none !important; }
         .gt-fullscreen-active { --gt-touch-action: none !important; }
         .gt-pop-anim { animation: gt-pop 0.25s cubic-bezier(0.175, 0.885, 0.32, 1.275); }
@@ -1768,7 +1792,7 @@
     const SVG_XMODE = `<svg viewBox="0 0 24 24" width="100%" height="100%"><line x1="18" y1="6" x2="6" y2="18"></line><line x1="6" y1="6" x2="18" y2="18"></line></svg>`;
     const SVG_COPY = `<svg viewBox="0 0 24 24" width="100%" height="100%"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg>`;
 
-    const getFS = () => document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement;
+    const getFS = getFullscreenEl;
 
     const identify = (e) => {
         let targetVideo = null;
@@ -1958,7 +1982,7 @@
             const posMap = gmCached('gt_btn_pos_sites', {}); 
             const sPos = posMap[host] && posMap[host][side];
             
-            let pXorR = side === 'l' ? 0.01 : 0.01; 
+            let pXorR = 0.01; 
             let py = 0.2;
             if (sPos) { 
                 pXorR = sPos[0]; 
@@ -2144,20 +2168,10 @@
         uiLayer.className = 'gt-ui-layer';
         uiLayer.dataset.gtOwner = video.gtUid || (video.gtUid = 'v' + Math.random().toString(36).substr(2, 9)); // UI 层归属标记，供按视频隔离清理
         
-        const isPreview = video.dataset.gtIsPreview === 'true';
-        const containerH = root.clientHeight || video.clientHeight || window.innerHeight;
         const isNativeFull = nativeVideoEl === video;
-        const S = getDeviceScale(containerH, isPreview, isNativeFull);
         
-        const styleEl = document.createElement('style');
-        
-        let initialCss = getUICss(S, uid, isNativeFull);
-        if (isNativeFull) {
-            initialCss = initialCss.replace('position: absolute !important; top: 0; left: 0; width: 100%; height: 100%;', 'position: fixed !important; top: 0; left: 0; width: 100vw; height: 100dvh;');
-        }
-        styleEl.textContent = initialCss;
-        
-        uiLayer.appendChild(styleEl);
+        // 样式走全局 GT_UI_CSS，这里只按本视频缩放设置 CSS 变量与原生全屏标记
+        applyFixedScale(root, video, uiLayer, isNativeFull);
 
         const bar = document.createElement('div'); bar.className = 'gt-mini-progress'; 
         bar.innerHTML = TT('<div class="gt-ab-marker-a" style="display:none;"></div><div class="gt-ab-marker-b" style="display:none;"></div><div class="gt-buffer"></div><div class="gt-fill"></div><div class="gt-seek-marker" style="opacity:0;"></div>');
@@ -2189,16 +2203,22 @@
         const shotBtn = document.createElement('div'); shotBtn.className = 'gt-btn-base gt-shot-btn'; shotBtn.innerHTML = TT(SVG_SHOT);
         bindTap(shotBtn, () => {
             try {
+                if (!video.videoWidth || !video.videoHeight) throw new Error('no frame');
                 const canvas = document.createElement('canvas');
                 canvas.width = video.videoWidth;
                 canvas.height = video.videoHeight;
                 canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
-                const dataURL = canvas.toDataURL('image/png');
-                const a = document.createElement('a');
-                a.href = dataURL;
-                a.download = `Screenshot_${Math.floor(Date.now()/1000)}.png`;
-                a.click();
-                showMsg(i18n.shotSaved, video);
+                const saveShot = (href, revoke) => {
+                    const a = document.createElement('a');
+                    a.href = href;
+                    a.download = `Screenshot_${Math.floor(Date.now()/1000)}.png`;
+                    a.click();
+                    if (revoke) setTimeout(() => URL.revokeObjectURL(href), 4000);
+                    showMsg(i18n.shotSaved, video);
+                };
+                // toBlob 异步编码，避免 4K 帧 toDataURL 同步卡主线程；跨域污染时回调 blob 为 null
+                if (canvas.toBlob) canvas.toBlob((blob) => { if (blob) saveShot(URL.createObjectURL(blob), true); else showMsg(i18n.shotFailed, video); }, 'image/png');
+                else saveShot(canvas.toDataURL('image/png'), false);
             } catch (e) {
                 showMsg(i18n.shotFailed, video);
             }
@@ -2292,6 +2312,13 @@
         const tglR = document.createElement('div'); tglR.className = 'gt-btn-base gt-toggle-btn gt-toggle-r hidden-by-state'; makeToggleDraggable(tglR, 'r'); uiLayer.appendChild(tglR);
 
         if (root.shadowRoot) {
+            // 全局样式不穿透 Shadow DOM：同一份静态表在 shadow 内只注入一次
+            if (!root.shadowRoot.querySelector('style.gt-ui-global-style')) {
+                const shadowStyle = document.createElement('style');
+                shadowStyle.className = 'gt-ui-global-style';
+                shadowStyle.textContent = GT_UI_CSS;
+                root.shadowRoot.appendChild(shadowStyle);
+            }
             root.shadowRoot.appendChild(uiLayer);
         } else {
             const style = window.getComputedStyle(root);
@@ -2307,7 +2334,7 @@
 
     const checkAndBuildUI = (root, video) => {
         if (!video.gtState) {
-            video.gtState = { isScreenLocked: false, pinchMode: 'speed', scale: 1.0, panX: 0, panY: 0, looseKey: null, abLoop: { state: 0, a: -1, b: -1 }, expL: false, expR: false };
+            video.gtState = createVideoState();
         }
         if (!video.gtState.abLoop) {
             video.gtState.abLoop = { state: 0, a: -1, b: -1 };
@@ -2503,7 +2530,7 @@
             toggleAdBlockStyles(GM_getValue('gt_block_ads', true));
         }
 
-        if (!video.gtState) video.gtState = { isScreenLocked: false, pinchMode: 'speed', scale: 1.0, panX: 0, panY: 0, looseKey: null, abLoop: { state: 0, a: -1, b: -1 }, expL: false, expR: false };
+        if (!video.gtState) video.gtState = createVideoState();
         if (!video.gtState.abLoop) video.gtState.abLoop = { state: 0, a: -1, b: -1 };
         
         if (!video.gtFloatBar) {
@@ -2561,12 +2588,6 @@
 
                 if (targetT > 3) {
                     let hasToasted = false;
-                    const formatTime = (t) => {
-                        let h = Math.floor(t / 3600).toString().padStart(2, '0');
-                        let m = Math.floor((t % 3600) / 60).toString().padStart(2, '0');
-                        let s = Math.floor(t % 60).toString().padStart(2, '0');
-                        return h !== '00' ? `${h}:${m}:${s}` : `${m}:${s}`;
-                    };
 
                     const doRestore = () => {
                         applyFixedScale(video.gtRoot, video, video.gtUI, nativeVideoEl === video);
@@ -2938,7 +2959,7 @@
             enforceStateUntil = 0; enforceTarget = null; isTouch = false;
             return;
         }
-        if (!targetV.gtState) targetV.gtState = { isScreenLocked: false, pinchMode: 'speed', scale: 1.0, panX: 0, panY: 0, looseKey: null, abLoop: { state: 0, a: -1, b: -1 }, expL: false, expR: false };
+        if (!targetV.gtState) targetV.gtState = createVideoState();
 
         if (targetV.gtState.isScreenLocked && !isEx) {
             if (isFS || (targetP && (e.composedPath().includes(targetP) || targetP.contains(e.target)))) {
@@ -3169,7 +3190,6 @@
             const _maxT = (isFinite(_dur) && _dur > 0) ? _dur : Infinity;
             virtualTime = Math.max(0, Math.min(_maxT, initTime + dx * CFG.senseX)); 
             if (canUpdateVisual) {
-                const formatTime = (t) => { let h = Math.floor(t / 3600).toString().padStart(2, '0'); let m = Math.floor((t % 3600) / 60).toString().padStart(2, '0'); let s = Math.floor(t % 60).toString().padStart(2, '0'); return h !== '00' ? `${h}:${m}:${s}` : `${m}:${s}`; };
                 showMsg(`${formatTime(virtualTime)}`, targetV); 
                 
                 if (targetV.gtUI && targetV.duration > 0) {
@@ -3347,7 +3367,7 @@
     // 残留清理：没有真实全屏、也不是我们登记的模拟全屏时，摘掉 gt-fullscreen-active
     setInterval(() => {
         if (document.hidden) return; // 页面不可见时不空转
-        if (document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) return;
+        if (getFullscreenEl()) return;
         document.querySelectorAll('.gt-fullscreen-active').forEach(el => { if (el !== activeSimFs && el !== (pseudoFs && pseudoFs.container)) el.classList.remove('gt-fullscreen-active'); });
     }, 1000);
 
