@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj44
+// @version      72.12-hj45
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -391,7 +391,19 @@
             if (getFS()) return true;
             if (document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) return true;
             for (const el of document.querySelectorAll('video')) { if (el.webkitDisplayingFullscreen) return true; }
-            if (v) { const r = v.getBoundingClientRect(); if (r.width >= window.innerWidth * 0.98 && r.height >= window.innerHeight * 0.98) return true; }
+            if (v) {
+                const vw = window.innerWidth, vh = window.innerHeight;
+                const cover = (r) => r && r.width >= vw * 0.98 && r.height >= vh * 0.88;
+                if (cover(v.getBoundingClientRect())) return true;
+                // 站点 CSS 全屏：播放器根节点或 fixed 祖先铺满视口
+                if (v.gtRoot && cover(v.gtRoot.getBoundingClientRect())) return true;
+                let p = v.parentElement, d = 0;
+                while (p && d < 8) {
+                    const cs = window.getComputedStyle(p);
+                    if (cs.position === 'fixed' && cover(p.getBoundingClientRect())) return true;
+                    p = p.parentElement; d++;
+                }
+            }
         } catch (e) {}
         return false;
     };
@@ -3185,11 +3197,6 @@
                 }
             }
             if ((evt === 'pointerup' || evt === 'pointercancel') && !isEx && Date.now() < blockGestureUntil) {
-                e.stopPropagation(); e.stopImmediatePropagation();
-                return;
-            }
-            if ((evt === 'pointerup' || evt === 'pointercancel') && !isEx && isVideoFullscreen(targetV) && !isControlsZone(e)) {
-                // 全屏：站点/Flutter 的 tap 识别走 pointerup，这里拦掉；浏览器原生控件用 click/touch 照常工作
                 e.stopPropagation(); e.stopImmediatePropagation();
                 return;
             }
