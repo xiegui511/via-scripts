@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj51
+// @version      72.12-hj52
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -241,6 +241,45 @@
     let savedScrollPos = null; let pseudoFs = null;
     let virtualTime = null; let lastThrottledTime = 0;
     let isRateLocked = false, rateLockedVal = 1.0;
+
+    // --- 生命周期管理（阶段3）：注册表 + 统一销毁 ---
+    // 用 Set 而非 WeakMap：需要遍历做断开回收；销毁时从集合移除，不长期强引用已移除的视频
+    const gtVideoRegistry = new Set();
+    let gtAmbientActiveCount = 0;
+    const setAmbientActive = (v, on) => {
+        if (!v || !!v.gtAmbientOn === !!on) return;
+        v.gtAmbientOn = !!on;
+        gtAmbientActiveCount = Math.max(0, gtAmbientActiveCount + (on ? 1 : -1));
+        document.documentElement.classList.toggle('gt-ambient-active', gtAmbientActiveCount > 0);
+    };
+    const destroyVideo = (video) => {
+        if (!video) return;
+        gtVideoRegistry.delete(video);
+        try { if (video.currentTime > 2) saveProgress(video, true); } catch (e) {}
+        if (video.gtAmbientLoop) { cancelAnimationFrame(video.gtAmbientLoop); video.gtAmbientLoop = null; }
+        setAmbientActive(video, false);
+        if (video.gtAmbientTimer) { clearTimeout(video.gtAmbientTimer); video.gtAmbientTimer = null; }
+        if (video.gtDefenseTimer) { clearInterval(video.gtDefenseTimer); video.gtDefenseTimer = null; }
+        if (video.gtUITimer) { clearTimeout(video.gtUITimer); video.gtUITimer = null; }
+        if (video.gtFloatBar) video.gtFloatBar.remove();
+        if (video.gtUI) video.gtUI.remove();
+        if (video.gtAmbient) video.gtAmbient.remove();
+        // AudioContext 只 suspend 不 close：createMediaElementSource 对同一元素不可逆，
+        // 元素被框架搬移/复用后 close 会让它永久无声；suspend 释放渲染且之后可 resume
+        if (video.gtAudioCtx && video.gtAudioCtx.state === 'running') { try { video.gtAudioCtx.suspend(); } catch (e) {} }
+        const oldRoot = video.gtRoot;
+        ['gtRefs', 'gtUI', 'gtRoot', 'gtFloatBar', 'gtAmbient', 'gtAmbientCtx', 'gtAmbientDraw', 'gtState'].forEach(k => { try { delete video[k]; } catch (e) { video[k] = null; } });
+        // 只清初始化标记，元素重新插入时能重建 UI；gtCoreBound/gtResumeBound/gtAmbientBound/gtAudioInit 保留，
+        // 核心监听只绑一次，元素复用时不重复绑定
+        delete video.dataset.gtCoreInit;
+        delete video.dataset.gtSetupDone;
+        delete video.dataset.gtIsPreview;
+        if (targetV === video) { targetV = null; targetP = null; isTouch = false; action = null; }
+        if (tapGuardRoot && (tapGuardRoot === video || tapGuardRoot === oldRoot)) tapGuardRoot = null;
+    };
+    const cleanupDisconnectedVideos = () => {
+        gtVideoRegistry.forEach(v => { if (!v.isConnected) destroyVideo(v); });
+    };
 
     const getVideoKey = (v, isStrict = true) => {
         let searchParams = window.location.search.replace(/&?(t|time|start)=[^&]+/ig, ''); if (searchParams === '?') searchParams = ''; 
@@ -2103,6 +2142,7 @@
         let uiLayer = document.createElement('div');
         uiLayer.id = uid;
         uiLayer.className = 'gt-ui-layer';
+        uiLayer.dataset.gtOwner = video.gtUid || (video.gtUid = 'v' + Math.random().toString(36).substr(2, 9)); // UI 层归属标记，供按视频隔离清理
         
         const isPreview = video.dataset.gtIsPreview === 'true';
         const containerH = root.clientHeight || video.clientHeight || window.innerHeight;
@@ -2277,7 +2317,8 @@
         const container = root.shadowRoot || root;
         
         Array.from(container.children).forEach(child => {
-            if (child.classList && child.classList.contains('gt-ui-layer') && child !== video.gtUI) {
+            // UI 层按视频隔离：只清理同一视频的旧层，不再删除同一播放器根内其他视频的 UI
+            if (child.classList && child.classList.contains('gt-ui-layer') && child !== video.gtUI && video.gtUid && child.dataset.gtOwner === video.gtUid) {
                 child.remove();
             }
         });
@@ -2294,6 +2335,18 @@
         }
         
         return video.gtUI;
+    };
+
+    // 氛围灯循环单入口：rAF ID 统一记录在 gtAmbientLoop，重复 play/seeked 不起第二条循环
+    const startAmbientLoop = (v) => {
+        if (!v || v.gtAmbientLoop || !v.gtAmbient || !v.gtAmbientDraw || !getSiteAmbient()) return;
+        v.gtAmbientLoop = requestAnimationFrame(v.gtAmbientDraw);
+    };
+    const stopAmbientLoop = (v) => {
+        if (!v) return;
+        if (v.gtAmbientLoop) { cancelAnimationFrame(v.gtAmbientLoop); v.gtAmbientLoop = null; }
+        if (v.gtAmbient) v.gtAmbient.style.opacity = '0';
+        setAmbientActive(v, false);
     };
 
     const initAmbient = (v) => {
@@ -2368,19 +2421,21 @@
         let lastDrawTime = 0;
         const draw = (now) => {
             if (isPreviewVideo(v)) {
+                setAmbientActive(v, false);
                 cvs.remove();
+                if (v.gtAmbient === cvs) { v.gtAmbient = null; v.gtAmbientCtx = null; }
                 v.gtAmbientLoop = null;
                 return;
             }
 
             if (!document.contains(v) || !getSiteAmbient() || v.paused || v.ended || !v.videoWidth || !v.videoHeight) {
                 cvs.style.opacity = '0';
-                document.documentElement.classList.remove('gt-ambient-active');
+                setAmbientActive(v, false);
                 v.gtAmbientLoop = null;
                 return;
             }
-            
-            document.documentElement.classList.add('gt-ambient-active');
+
+            setAmbientActive(v, true);
             v.gtAmbientLoop = requestAnimationFrame(draw);
             
             if (now - lastDrawTime < 33) return;
@@ -2398,8 +2453,9 @@
             cvs.style.opacity = CFG_AMB.opacity.toString();
             
             const S = 4;
-            cvs.width = Math.max(1, vRect.width / S);
-            cvs.height = Math.max(1, vRect.height / S);
+            const cw = Math.max(1, Math.round(vRect.width / S)), ch = Math.max(1, Math.round(vRect.height / S));
+            if (cvs.width !== cw) cvs.width = cw; // 尺寸不变不重置，避免每帧清空重分配
+            if (cvs.height !== ch) cvs.height = ch;
 
             const ctx = v.gtAmbientCtx;
             try { 
@@ -2416,9 +2472,14 @@
             } catch(e) {}
         };
         
-        v.addEventListener('play', () => { if(getSiteAmbient() && !v.gtAmbientLoop) requestAnimationFrame(draw); });
-        v.addEventListener('pause', () => { cvs.style.opacity = '0'; });
-        v.addEventListener('seeked', () => { if(!v.paused && getSiteAmbient() && !v.gtAmbientLoop) requestAnimationFrame(draw); });
+        v.gtAmbientDraw = draw;
+        if (!v.dataset.gtAmbientBound) {
+            v.dataset.gtAmbientBound = 'true';
+            // 监听只绑一次（销毁后重建 canvas 不重复绑）；handler 引用当前 gtAmbient/gtAmbientDraw
+            v.addEventListener('play', () => startAmbientLoop(v));
+            v.addEventListener('seeked', () => { if (!v.paused) startAmbientLoop(v); });
+            v.addEventListener('pause', () => stopAmbientLoop(v)); // pause 直接取消帧，不只是隐藏
+        }
     };
 
     const initVideoCore = (video) => {
@@ -2434,6 +2495,7 @@
         } catch (e) {}
 
         video.dataset.gtCoreInit = 'true';
+        gtVideoRegistry.add(video);
 
         // 【按需加载】捕获到播放器组件后，才激活去广告模块
         if (!hasInjectedAdblock) {
@@ -2466,9 +2528,12 @@
         if (video.dataset.gtIsPreview !== 'true') ensureViewportLock();
 
         // 氛围灯按需创建：本站未开启时不插入 Canvas/不绑监听；之后在设置里开启由 gt_ambient_update 消息补建
-        if (getSiteAmbient()) setTimeout(() => initAmbient(video), 100);
+        if (getSiteAmbient()) video.gtAmbientTimer = setTimeout(() => initAmbient(video), 100);
 
         if (video.dataset.gtIsPreview !== 'true') {
+            // 续播/emptied/音量恢复监听只绑一次（预览转正式、销毁后重建都不重复绑）
+            const firstResumeBind = !video.dataset.gtResumeBound;
+            if (firstResumeBind) video.dataset.gtResumeBound = 'true';
             let savedVol = GM_getValue('gt_volume', null);
             let savedMuted = GM_getValue('gt_is_muted', null);
             if (savedVol !== null && !isNaN(savedVol)) video.volume = savedVol;
@@ -2517,15 +2582,17 @@
                     if (video.currentTime < 2) doRestore();
                     
                     let defenseTicks = 0;
-                    const defenseInterval = setInterval(() => {
+                    if (video.gtDefenseTimer) clearInterval(video.gtDefenseTimer);
+                    video.gtDefenseTimer = setInterval(() => {
                         if (video.currentTime < 2) doRestore();
                         defenseTicks++;
-                        if (defenseTicks > 20) clearInterval(defenseInterval); 
+                        if (defenseTicks > 20) { clearInterval(video.gtDefenseTimer); video.gtDefenseTimer = null; }
                     }, 250);
 
                     const clearDefense = () => {
                         if (video.currentTime > 2 && video.currentTime >= targetT - 2) {
                             video.removeEventListener('timeupdate', clearDefense);
+                            if (video.gtDefenseTimer) { clearInterval(video.gtDefenseTimer); video.gtDefenseTimer = null; }
                         }
                     };
                     video.addEventListener('timeupdate', clearDefense);
@@ -2534,16 +2601,25 @@
 
             if (GM_getValue('gt_resume_playback', true)) {
                 if (video.readyState >= 1) checkAndRestore();
-                video.addEventListener('loadedmetadata', () => {
-                    if (video.gtState) video.gtState.looseKey = null; 
+                if (firstResumeBind) video.addEventListener('loadedmetadata', () => {
+                    if (video.gtState) video.gtState.looseKey = null;
                     applyFixedScale(video.gtRoot, video, video.gtUI, nativeVideoEl === video);
                     checkAndRestore();
                 });
             }
 
-            video.addEventListener('emptied', () => {
+            if (firstResumeBind) video.addEventListener('emptied', () => {
                 if (video.currentTime > 2) saveProgress(video, true);
-                if (video.gtState) video.gtState.looseKey = null; 
+                if (video.gtState) {
+                    video.gtState.looseKey = null;
+                    // 换源重置内容相关状态：AB 循环/缩放平移/锁屏不带到下一集；pinchMode/列展开等偏好类保留
+                    video.gtState.abLoop = { state: 0, a: -1, b: -1 };
+                    video.gtState.scale = 1.0; video.gtState.panX = 0; video.gtState.panY = 0;
+                    video.gtState.isScreenLocked = false;
+                }
+                if (video.style && video.style.transform) video.style.transform = '';
+                const shield = video.gtRefs && video.gtRefs.shield;
+                if (shield) shield.style.display = 'none';
             });
 
             const restoreVol = () => {
@@ -2554,8 +2630,10 @@
                 video.removeEventListener('play', restoreVol);
                 video.removeEventListener('touchstart', restoreVol, {capture: true});
             };
-            video.addEventListener('play', restoreVol);
-            video.addEventListener('touchstart', restoreVol, {capture: true, passive: true});
+            if (firstResumeBind) {
+                video.addEventListener('play', restoreVol);
+                video.addEventListener('touchstart', restoreVol, {capture: true, passive: true});
+            }
         }
 
         const updateBufferVisual = () => {
@@ -2574,6 +2652,9 @@
             }
         };
 
+        // 核心监听只绑一次：销毁只清 UI 与初始化标记，元素复用/重新插入时不重复绑定
+        if (!video.dataset.gtCoreBound) {
+        video.dataset.gtCoreBound = 'true';
         video.addEventListener('progress', updateBufferVisual);
 
         let lastSaveTime = 0;
@@ -2624,6 +2705,7 @@
         video.addEventListener('pause', () => { saveProgress(video, true); if (Date.now() < enforceStateUntil && enforceTarget === 'playing') video.play().catch(()=>{}); });
         video.addEventListener('ended', () => { saveProgress(video, true); });
         video.addEventListener('play', () => { if (Date.now() < enforceStateUntil && enforceTarget === 'paused') video.pause(); });
+        }
     };
 
     if (nativeVideoEl) {
@@ -2643,8 +2725,41 @@
             Array.from(document.getElementsByTagName('video')).filter(v => !v.dataset.gtCoreInit).forEach(initVideoCore);
         };
         
-        setInterval(scanAndInitCore, 1500);
-        
+        // MutationObserver 替代 1.5 秒轮询：只在 DOM 增删含 video 时 debounce 250ms 后扫描/回收；
+        // 框架搬移节点（remove+insert）时视频在 debounce 内已重新连接，cleanup 的 isConnected 检查不会误销毁
+        let gtDomScanTimer = null;
+        const scheduleDomScan = () => {
+            if (gtDomScanTimer) return;
+            gtDomScanTimer = setTimeout(() => { gtDomScanTimer = null; cleanupDisconnectedVideos(); scanAndInitCore(); }, 250);
+        };
+        const nodeHasVideo = (node) => {
+            if (!node || node.nodeType !== 1) return false;
+            const cls = node.classList;
+            if (cls && (cls.contains('gt-ui-layer') || cls.contains('gt-float-bar') || cls.contains('gt-ambient-canvas'))) return false; // 忽略自己注入的节点，避免自触发
+            if (node.tagName === 'VIDEO') return true;
+            return !!(node.getElementsByTagName && node.getElementsByTagName('video').length);
+        };
+        const startDomObserver = () => {
+            if (!window.MutationObserver || !document.documentElement) return false;
+            try {
+                new MutationObserver((mutations) => {
+                    for (const m of mutations) {
+                        for (const n of m.addedNodes) if (nodeHasVideo(n)) { scheduleDomScan(); return; }
+                        for (const n of m.removedNodes) if (nodeHasVideo(n)) { scheduleDomScan(); return; }
+                    }
+                }).observe(document.documentElement, { childList: true, subtree: true });
+                return true;
+            } catch (e) { return false; }
+        };
+        // document-start 时 documentElement 通常已存在；不存在则等 DOMContentLoaded 再观察
+        let observerOk = startDomObserver();
+        if (!observerOk && document.readyState === 'loading') {
+            document.addEventListener('DOMContentLoaded', () => { observerOk = startDomObserver(); }, { once: true });
+            observerOk = true; // 已安排启动，安全网用低频即可
+        }
+        // 低频安全网：observer 漏检（Shadow DOM 内部变化等）时兜底回收+扫描；无 observer 时保持原 1.5 秒轮询
+        setInterval(() => { cleanupDisconnectedVideos(); scanAndInitCore(); }, observerOk ? 5000 : 1500);
+
         ['play', 'loadedmetadata'].forEach(evt => {
             document.addEventListener(evt, (e) => {
                 if (e.target && e.target.tagName === 'VIDEO') initVideoCore(e.target);
@@ -2659,9 +2774,9 @@
 
         if (isPreviewVideo(video)) {
             video.dataset.gtIsPreview = 'true';
-            video.dataset.gtSetupDone = 'true';
-            return false;
+            return false; // 不再永久标记 gtSetupDone，预览转正式时能正常走完整初始化
         }
+        const wasPreview = video.dataset.gtIsPreview === 'true';
         video.dataset.gtIsPreview = 'false';
 
         let root = getValidPlayerRoot(video);
@@ -2711,6 +2826,7 @@
             root.style.setProperty('overscroll-behavior', 'none', 'important');
         }
 
+        if (wasPreview) delete video.dataset.gtCoreInit; // 预览期跳过了续播/音量逻辑，转正式后重跑 initVideoCore（监听有防重复标记）
         if (!video.dataset.gtSetupDone || video.gtRoot !== root) {
             video.dataset.gtSetupDone = 'true';
             video.gtRoot = root; 
@@ -3066,7 +3182,7 @@
         }
         else if (action === 'vol') { 
             if (canUpdateVisual) {
-                let boostActive = gmCached('gt_vol_boost', false);
+                let boostActive = gmCached('gt_vol_boost', false) && !targetV.dataset.gtBoostFailed;
                 let sense = boostActive ? CFG.senseY * 0.5 : CFG.senseY; 
                 let totalVol = initVol + dy/innerHeight * 2 * sense;
                 
@@ -3084,21 +3200,24 @@
                         try {
                             if (!targetV.gtAudioInit) {
                                 const AudioContextClass = window.AudioContext || window.webkitAudioContext;
-                                if (AudioContextClass) {
-                                    let audioCtx = new AudioContextClass();
-                                    let source = audioCtx.createMediaElementSource(targetV);
-                                    let gainNode = audioCtx.createGain();
-                                    source.connect(gainNode);
-                                    gainNode.connect(audioCtx.destination);
-                                    targetV.gtAudioCtx = audioCtx;
-                                    targetV.gtGainNode = gainNode;
-                                    targetV.gtAudioInit = true;
-                                }
+                                if (!AudioContextClass) { targetV.dataset.gtBoostFailed = 'true'; throw new Error('no AudioContext'); }
+                                let audioCtx = new AudioContextClass();
+                                let source = audioCtx.createMediaElementSource(targetV);
+                                let gainNode = audioCtx.createGain();
+                                source.connect(gainNode);
+                                gainNode.connect(audioCtx.destination);
+                                targetV.gtAudioCtx = audioCtx;
+                                targetV.gtGainNode = gainNode;
+                                targetV.gtAudioInit = true;
+                                if (audioCtx.resume) audioCtx.resume().catch(()=>{});
+                            } else if (targetV.gtAudioCtx && targetV.gtAudioCtx.state === 'suspended' && targetV.gtAudioCtx.resume) {
+                                targetV.gtAudioCtx.resume().catch(()=>{}); // 销毁时 suspend 过，复用时恢复
                             }
                             if (targetV.gtGainNode) {
                                 targetV.gtGainNode.gain.value = totalVol;
                             }
                         } catch (err) {
+                            targetV.dataset.gtBoostFailed = 'true'; // 增强失败后不再重试/弹窗，音量封顶 100%
                             totalVol = 1.0;
                             targetV.volume = 1.0;
                             showMsg(i18n.boostFailed, targetV);
@@ -3150,6 +3269,11 @@
         if (e.touches.length > 0) { if (action === 'pinch') action = 'pinch_wait'; return; }
         
         if (pendingRate !== null && targetV) { targetV.playbackRate = pendingRate; pendingRate = null; }
+
+        if (action === 'vol' && targetV) {
+            // 写入音量供下次恢复逻辑读取（gt_volume 数值 / gt_is_muted 布尔，与恢复处读的格式一致）
+            try { GM_setValue('gt_volume', Math.max(0, Math.min(1, targetV.volume))); GM_setValue('gt_is_muted', !!targetV.muted); } catch (e) {}
+        }
 
         if (action === 'seek' && virtualTime !== null && targetV) {
             targetV.currentTime = virtualTime;

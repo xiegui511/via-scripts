@@ -180,3 +180,14 @@ userscript 必须单文件分发，所以不要运行时拆分，而是**源码�
 3. **`updateUIState` 图标 diff**（`setHtmlIfChanged`）：按钮/AB/XMode/折叠按钮/HUD 图标的 `innerHTML` 只在内容变化时才写，不再每次调用销毁重建全部 SVG；`applyColLayout` 按钮引用只查一轮并在各分支复用（原三轮重复 `querySelector` 合并，AB 按钮复用已查引用）（P0-6 部分；函数未大拆，布局逻辑不变）。
 4. **pinch/长按倍速 rAF 合并**（`scheduleGestureVisual`/`flushGestureVisual`）：双指缩放的 `applyTransform`、双指调速的 Toast、长按倍速的 `playbackRate` 写入与 HUD 更新一帧最多执行一次、保留最新值；`onEnd` 先 flush 补写尾值再走倍速锁定/恢复收尾，不丢最终值。seek/vol/bri 已有 32ms 节流、倍速写入已有 150ms 节流，未动（P0-5 部分）。
 5. **`saveProgress` 落盘节流**：播放中由约 5 秒拉长到 15 秒（调用点与函数内双重门控）；`pause`、`ended`、`emptied`、页面隐藏（`visibilitychange`）时强制落盘，暂停后进度准确。历史整表读写逻辑未重构（P0-7 部分）。
+
+## 附：hj52 已实施的阶段 3 优化（生命周期管理，2027-01-02）
+
+对应上文阶段 3，已随 v72.12-hj52 落地：
+
+1. **视频注册表与统一销毁**（`gtVideoRegistry` Set + `destroyVideo`）：`initVideoCore` 注册视频；销毁时先强制落盘进度，再移除悬浮栏/UI 层/氛围灯 canvas、取消氛围灯 rAF、清氛围灯/续播防御/UI 定时器、清除 `gtRefs/gtUI/gtRoot/gtFloatBar/gtAmbient/gtState` 等扩展属性与 `gtCoreInit/gtSetupDone/gtIsPreview` 初始化标记，全局 `targetV/targetP/tapGuardRoot` 指向该视频时置空。核心监听用独立标记 `gtCoreBound/gtResumeBound/gtAmbientBound` 防重复绑定（销毁只清 UI 与初始化标记，元素复用/重新插入不重复绑监听）（P0-9）。
+2. **MutationObserver 替代轮询**：观察 `documentElement` 的 childList+subtree，回调只检查增删节点是否含 video（忽略脚本自己注入的 `gt-` 节点防自触发），debounce 250ms 后回收断开视频 + 扫描新视频；框架搬移节点时视频在 debounce 内已重新连接，`isConnected` 检查不会误销毁。原 1.5 秒轮询降为 5 秒低频安全网（Shadow DOM 内部变化等漏检兜底），observer 不可用时保持 1.5 秒；文档级 play/loadedmetadata 捕获保留（P0-3、P0-4、P0-9）。
+3. **UI 层按视频隔离**：`buildUI` 给 UI 层打 `data-gt-owner` 归属标记，`checkAndBuildUI` 只清理同一视频的旧层，不再删除同一播放器根内其他视频的 `.gt-ui-layer`（P0-9）。
+4. **换源重置**：`emptied` 时重置 AB 循环、缩放/平移（含清 transform）、锁屏状态（含隐藏锁屏盾），`pinchMode`/列展开等偏好类状态保留；预览视频不再永久标记 `gtSetupDone`，预览转正式时清 `gtCoreInit` 重跑完整初始化（续播/音量逻辑不再被跳过，监听防重复）（P0-9）。
+5. **氛围灯循环单入口**（`startAmbientLoop/stopAmbientLoop`）：rAF ID 统一记录，重复 play/seeked 不起第二条循环；pause 直接取消帧；`html.gt-ambient-active` 改引用计数，多视频互不干扰；canvas 尺寸不变不重置（P0-8）。
+6. **音量增强收尾**：`createMediaElementSource` 失败后打 `gtBoostFailed` 标记，不再重试/弹窗、音量封顶 100%；AudioContext 存 `video.gtAudioCtx` 并在创建/复用时 `resume()`，销毁时只 `suspend()` 不 `close()`（该 API 对同一元素不可逆，close 会让复用元素永久无声）；手势调音量结束时写入 `gt_volume`（数值）/`gt_is_muted`（布尔），已有音量恢复逻辑真正生效（P0-10）。
