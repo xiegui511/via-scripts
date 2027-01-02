@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj45
+// @version      72.12-hj46
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -397,11 +397,11 @@
                 if (cover(v.getBoundingClientRect())) return true;
                 // 站点 CSS 全屏：播放器根节点或 fixed 祖先铺满视口
                 if (v.gtRoot && cover(v.gtRoot.getBoundingClientRect())) return true;
-                let p = v.parentElement, d = 0;
-                while (p && d < 8) {
+                let p = v.parentElement || (v.parentNode && v.parentNode.host) || null, d = 0;
+                while (p && d < 12) {
                     const cs = window.getComputedStyle(p);
                     if (cs.position === 'fixed' && cover(p.getBoundingClientRect())) return true;
-                    p = p.parentElement; d++;
+                    p = p.parentElement || (p.parentNode && p.parentNode.host) || null; d++;
                 }
             }
         } catch (e) {}
@@ -3125,7 +3125,11 @@
                 const actGes = getActiveGestures();
 
                 clearTimeout(singleTapTimer);
-                if (actGes.tapPause && !isVideoFullscreen(vRef)) {
+                if (actGes.tapPause && isVideoFullscreen(vRef)) {
+                    // 全屏：脚本不切暂停，但 touchend preventDefault 阻止浏览器合成 click，
+                    // 否则站点 touch/pointer 切一次 + click 再切一次 → 闪。不 stopPropagation，站点自己的 touch/pointer 照常。
+                    if (e.cancelable) e.preventDefault();
+                } else if (actGes.tapPause) {
                     // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，260ms 后状态没变才由脚本切
                     if (e.cancelable) e.preventDefault();
                     try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
