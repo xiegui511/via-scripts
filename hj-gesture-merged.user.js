@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj49
+// @version      72.12-hj50
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -33,7 +33,16 @@
 (function() {
     'use strict';
 
+    const currentProto = window.location.protocol;
+    if (currentProto === 'devtools:' || currentProto === 'chrome-extension:' || currentProto === 'chrome:') {
+        return;
+    }
+
+    // viewport 锁定改为按需：启动时不锁无视频的普通网页，首次确认有真实视频（initVideoCore/setupPlayer）时才锁，且只执行一次
+    let _viewportLocked = false;
     const applyViewportLock = () => {
+        if (_viewportLocked) return;
+        _viewportLocked = true;
         try {
             let mv = document.querySelector('meta[name="viewport"]');
             if (!mv) {
@@ -45,12 +54,12 @@
             }
         } catch (e) {}
     };
-    if (document.head) applyViewportLock(); else document.addEventListener('DOMContentLoaded', applyViewportLock, { once: true });
-
-    const currentProto = window.location.protocol;
-    if (currentProto === 'devtools:' || currentProto === 'chrome-extension:' || currentProto === 'chrome:') {
-        return;
-    }
+    const ensureViewportLock = () => {
+        if (_viewportLocked) return;
+        // document-start 时 head 可能尚未解析；等 DOM 就绪再锁，避免抢在站点自己的 viewport meta 之前插入
+        if (!document.head && document.readyState === 'loading') document.addEventListener('DOMContentLoaded', applyViewportLock, { once: true });
+        else applyViewportLock();
+    };
 
     const TT = (() => {
         let p;
@@ -250,7 +259,7 @@
     };
 
     const saveProgress = (v) => {
-        if (!v || isNaN(v.duration) || v.duration <= 5 || v.currentTime < 2) return;
+        if (!v || !Number.isFinite(v.duration) || v.duration <= 5 || v.currentTime < 2) return; // 直播 duration=Infinity/NaN 不存续播进度
         if (v.dataset.gtIsPreview === 'true') return; 
         const key = getVideoKey(v, true);
         let history = GM_getValue('gt_video_history', {});
@@ -279,11 +288,16 @@
     const setSiteXMode = (val) => { const modes = GM_getValue('gt_x_mode_sites', {}); const host = getTopHost(); if (val === 0) delete modes[host]; else modes[host] = val; GM_setValue('gt_x_mode_sites', modes); };
     const getSiteAmbient = () => { const modes = GM_getValue('gt_ambient_sites', {}); return !!modes[getTopHost()]; };
     const setSiteAmbient = (val) => { const modes = GM_getValue('gt_ambient_sites', {}); const host = getTopHost(); if (val) modes[host] = true; else delete modes[host]; GM_setValue('gt_ambient_sites', modes); };
-    const getActiveGestures = () => { 
+    // touchmove 热路径会频繁调用，500ms 短 TTL 缓存避免每次都读 GM 存储；设置保存时主动失效（见 saveAndClose）
+    let _gesCache = null, _gesCacheAt = 0;
+    const getActiveGestures = () => {
+        const now = Date.now();
+        if (_gesCache && now - _gesCacheAt < 500) return _gesCache;
         const def = { tapPause: true, dblSeek: true, dblFs: true, long: true, swpSeek: true, swpVol: true, swpBri: true, pinch: true };
-        const sMap = GM_getValue('gt_gestures_sites', {}); 
-        if (sMap[getTopHost()]) return { ...def, ...sMap[getTopHost()] }; 
-        return { ...def, ...GM_getValue('gt_gestures_global', def) }; 
+        const sMap = GM_getValue('gt_gestures_sites', {});
+        _gesCache = sMap[getTopHost()] ? { ...def, ...sMap[getTopHost()] } : { ...def, ...GM_getValue('gt_gestures_global', def) };
+        _gesCacheAt = now;
+        return _gesCache;
     };
     
     // --- 悬浮窗控制钩子 ---
@@ -357,23 +371,34 @@
         }
     };
 
+    // 跨 frame 消息无法可靠区分来源（broadcastMsg 合法地发给 top 自身，站点 JS 也能伪造），故只做严格的格式/数值校验，
+    // 且绝不在消息处理里写 GM 存储：设置面板保存时已自行落盘（saveAndClose 里 setSiteMargin 等），广播只是通知各 frame 刷新样式。
     window.addEventListener('message', (e) => {
-        if (e.data && e.data.type === 'gt_lock_orientation') { if (screen.orientation && screen.orientation.lock) screen.orientation.lock(e.data.dir).catch(()=>{}); } 
-        else if (e.data && e.data.type === 'gt_unlock_orientation') { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); } 
-        else if (e.data && e.data.type === 'gt_margin_update') { if (e.data.save) setSiteMargin(e.data.val); document.documentElement.style.setProperty('--gt-margin-x', e.data.val + 'px', 'important'); } 
-        else if (e.data && e.data.type === 'gt_xmode_update') {
-            const mode = e.data.val, isFS = !!(document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.gt-fullscreen-active')), allow = (mode === 3) || (mode === 1 && !isFS) || (mode === 2 && isFS);
+        const d = e.data;
+        if (!d || typeof d !== 'object' || typeof d.type !== 'string' || !d.type.startsWith('gt_')) return;
+        if (d.type === 'gt_lock_orientation') { if (['any', 'natural', 'landscape', 'portrait', 'portrait-primary', 'portrait-secondary', 'landscape-primary', 'landscape-secondary'].includes(d.dir) && screen.orientation && screen.orientation.lock) screen.orientation.lock(d.dir).catch(()=>{}); }
+        else if (d.type === 'gt_unlock_orientation') { if (screen.orientation && screen.orientation.unlock) screen.orientation.unlock(); }
+        else if (d.type === 'gt_margin_update') { const val = Number(d.val); if (Number.isFinite(val)) document.documentElement.style.setProperty('--gt-margin-x', Math.max(0, Math.min(45, Math.round(val))) + 'px', 'important'); }
+        else if (d.type === 'gt_xmode_update') {
+            const mode = parseInt(d.val); if (!(mode >= 0 && mode <= 3)) return;
+            const isFS = !!(document.fullscreenElement || document.webkitFullscreenElement || document.querySelector('.gt-fullscreen-active')), allow = (mode === 3) || (mode === 1 && !isFS) || (mode === 2 && isFS);
             document.documentElement.style.setProperty('--gt-touch-action', allow ? 'pan-y' : 'none', 'important');
             document.querySelectorAll('.gt-xmode-btn').forEach(btn => { const isFsXModeOn = (mode === 2 || mode === 3); btn.style.color = isFsXModeOn ? 'var(--gt-pb-color, #FF6699)' : '#ffffff'; });
-        } 
-        else if (e.data && e.data.type === 'gt_pb_update') {
-            document.documentElement.style.setProperty('--gt-pb-color', e.data.color, 'important'); document.documentElement.style.setProperty('--gt-ab-color', getComplementaryColor(e.data.color), 'important');
-            document.documentElement.style.setProperty('--gt-pb-opacity', e.data.opacity, 'important'); document.documentElement.style.setProperty('--gt-pb-display-w', e.data.win ? 'block' : 'none', 'important'); document.documentElement.style.setProperty('--gt-pb-display-f', e.data.fs ? 'block' : 'none', 'important');
-        } 
-        else if (e.data && e.data.type === 'gt_ambient_update') { document.querySelectorAll('video').forEach(v => { if (!v.paused && v.gtAmbientLoop == null && v.dispatchEvent) v.dispatchEvent(new Event('play')); }); } 
-        else if (e.data && e.data.type === 'gt_col_update') { document.querySelectorAll('video').forEach(v => { if (v.gtUI && v.gtRoot) updateUIState(v.gtRoot, v); }); }
-        else if (e.data && e.data.type === 'gt_force_show_ui') {
-            if (e.data.show) {
+        }
+        else if (d.type === 'gt_pb_update') {
+            if (typeof d.color === 'string' && /^#[0-9a-fA-F]{6}$/.test(d.color)) { document.documentElement.style.setProperty('--gt-pb-color', d.color, 'important'); document.documentElement.style.setProperty('--gt-ab-color', getComplementaryColor(d.color), 'important'); }
+            const opa = Number(d.opacity); if (Number.isFinite(opa)) document.documentElement.style.setProperty('--gt-pb-opacity', Math.max(0.1, Math.min(1, opa)), 'important');
+            if (typeof d.win === 'boolean') document.documentElement.style.setProperty('--gt-pb-display-w', d.win ? 'block' : 'none', 'important');
+            if (typeof d.fs === 'boolean') document.documentElement.style.setProperty('--gt-pb-display-f', d.fs ? 'block' : 'none', 'important');
+        }
+        else if (d.type === 'gt_ambient_update') {
+            if (typeof d.val !== 'boolean') return;
+            // 氛围灯改为按需创建后，开启时需先补建 canvas/监听，再派发 play 唤醒绘制循环
+            document.querySelectorAll('video').forEach(v => { if (d.val && !v.gtAmbient) initAmbient(v); if (!v.paused && v.gtAmbientLoop == null && v.dispatchEvent) v.dispatchEvent(new Event('play')); });
+        }
+        else if (d.type === 'gt_col_update') { document.querySelectorAll('video').forEach(v => { if (v.gtUI && v.gtRoot) updateUIState(v.gtRoot, v); }); }
+        else if (d.type === 'gt_force_show_ui') {
+            if (d.show === true) {
                 let maxArea = 0, targetEl = null;
                 document.querySelectorAll('video').forEach(v => { if (v.offsetWidth > 0 && v.offsetHeight > 0) { const area = v.offsetWidth * v.offsetHeight; if (area > maxArea) { maxArea = area; targetEl = v.gtUI; } } });
                 document.querySelectorAll('.gt-ui-layer').forEach(el => { if (el === targetEl) el.classList.add('gt-force-show'); else el.classList.remove('gt-force-show'); });
@@ -792,6 +817,7 @@
     };
 
     setInterval(() => {
+        if (document.hidden) return; // 页面不可见时不空转
         document.querySelectorAll('video').forEach(v => {
             if (v.gtUI && v.gtRoot) {
                 const l = GM_getValue('gt_col_l', 0), r = GM_getValue('gt_col_r', 0);
@@ -847,7 +873,7 @@
                     v.gtState['exp' + side.toUpperCase()] = !v.gtState['exp' + side.toUpperCase()];
                     const icon = btn.querySelector('svg') || btn.querySelector('span');
                     if (icon) { icon.classList.remove('gt-pop-anim'); void icon.offsetWidth; icon.classList.add('gt-pop-anim'); }
-                    updateUIState(v.gtRoot, v); wakeUpUI(v.gtRoot, v);
+                    wakeUpUI(v.gtRoot, v);
                 }
                 isDragging = false; dragHasMoved = false;
             }
@@ -866,7 +892,7 @@
                 v.gtState['exp' + side.toUpperCase()] = !v.gtState['exp' + side.toUpperCase()];
                 const icon = btn.querySelector('svg') || btn.querySelector('span');
                 if (icon) { icon.classList.remove('gt-pop-anim'); void icon.offsetWidth; icon.classList.add('gt-pop-anim'); }
-                updateUIState(v.gtRoot, v); wakeUpUI(v.gtRoot, v);
+                wakeUpUI(v.gtRoot, v);
             }
         }, {capture: true});
     };
@@ -1345,8 +1371,10 @@
 
             applyBufferSetting();
             isAmbientEnabled = draftState.ambient;
-            applyXModeCss(); 
-            broadcastMsg({ type: 'gt_margin_update', val: draftState.margin, save: true });
+            _gesCacheAt = 0; // 手势设置已落盘，失效 getActiveGestures 的短 TTL 缓存，立即生效
+            applyXModeCss();
+            // margin 已在上面 setSiteMargin 落盘，广播只通知各 frame 刷新 CSS 变量，不再让消息处理写存储
+            broadcastMsg({ type: 'gt_margin_update', val: draftState.margin, save: false });
             
             broadcastMsg({ type: 'gt_force_show_ui', show: false });
             overlay.remove();
@@ -2050,9 +2078,9 @@
         const rBtn = document.createElement('div'); rBtn.className = 'gt-btn-base gt-rotate-btn'; rBtn.innerHTML = TT(`<svg viewBox="0 0 24 24" width="100%" height="100%"><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"></path><polyline points="3 3 3 8 8 8"></polyline></svg>`);
         bindTap(rBtn, () => { toggleOrientation(); wakeUpUI(root, video); }); uiLayer.appendChild(rBtn);
         const smBtn = document.createElement('div'); smBtn.className = 'gt-btn-base gt-seek-mode-btn';
-        bindTap(smBtn, () => { seekMode = seekMode === 'sec' ? 'frame' : 'sec'; GM_setValue('gt_seek_mode', seekMode); updateUIState(root, video); showMsg(seekMode==='sec'?i18n.switchSec:i18n.switchFrame, video); wakeUpUI(root, video); }); uiLayer.appendChild(smBtn);
+        bindTap(smBtn, () => { seekMode = seekMode === 'sec' ? 'frame' : 'sec'; GM_setValue('gt_seek_mode', seekMode); showMsg(seekMode==='sec'?i18n.switchSec:i18n.switchFrame, video); wakeUpUI(root, video); }); uiLayer.appendChild(smBtn);
         const svBtn = document.createElement('div'); svBtn.className = 'gt-btn-base gt-seek-val-btn';
-        bindTap(svBtn, () => { if(seekMode==='sec'){ const a=[10,15,30,1,5]; seekSec=a[(a.indexOf(seekSec)+1)%a.length]; GM_setValue('gt_seek_sec', seekSec); showMsg(`${i18n.step}: ${seekSec}s`, video);} else { fpsMode=fpsMode===30?60:30; GM_setValue('gt_fps', fpsMode); showMsg(`${i18n.fps}: ${fpsMode}`, video); } updateUIState(root, video); wakeUpUI(root, video); }); uiLayer.appendChild(svBtn);
+        bindTap(svBtn, () => { if(seekMode==='sec'){ const a=[10,15,30,1,5]; seekSec=a[(a.indexOf(seekSec)+1)%a.length]; GM_setValue('gt_seek_sec', seekSec); showMsg(`${i18n.step}: ${seekSec}s`, video);} else { fpsMode=fpsMode===30?60:30; GM_setValue('gt_fps', fpsMode); showMsg(`${i18n.fps}: ${fpsMode}`, video); } wakeUpUI(root, video); }); uiLayer.appendChild(svBtn);
         
         const fitBtn = document.createElement('div'); fitBtn.className = 'gt-btn-base gt-fit-btn'; fitBtn.innerHTML = TT(SVG_FIT);
         bindTap(fitBtn, () => {
@@ -2113,7 +2141,7 @@
                 s.state = 0; s.a = -1; s.b = -1;
                 showMsg(i18n.abClear, video);
             }
-            updateUIState(root, video); wakeUpUI(root, video);
+            wakeUpUI(root, video);
         });
         uiLayer.appendChild(abBtn);
 
@@ -2128,7 +2156,7 @@
                 s.state = 2; 
                 showMsg(i18n.abResume, video);
             }
-            updateUIState(root, video); wakeUpUI(root, video);
+            wakeUpUI(root, video);
         });
         uiLayer.appendChild(abcBtn);
 
@@ -2144,7 +2172,6 @@
             const isNowOn = (nextMode === 2 || nextMode === 3);
             showMsg(isNowOn ? i18n.xModeFSToggleOn : i18n.xModeFSToggleOff, targetV);
             
-            updateUIState(root, video); 
             wakeUpUI(root, video);
         });
         uiLayer.appendChild(xBtn);
@@ -2338,6 +2365,8 @@
     };
 
     const initVideoCore = (video) => {
+        // 早退检查必须在布局/样式读取之前：扫描每 1.5 秒会对未初始化视频重试，已初始化的直接返回
+        if (!video || video.dataset.gtCoreInit) return;
         if (video.clientWidth === 0 && video.clientHeight === 0 && video.videoWidth === 0) return;
         // 跳过 1px 隐藏探测视频（如糖心解锁脚本的 probeFileDuration），别给它建 UI/改 body 布局
         try {
@@ -2346,8 +2375,7 @@
             const cs = window.getComputedStyle(video);
             if (cs.opacity === '0' || cs.visibility === 'hidden') return;
         } catch (e) {}
-        
-        if (!video || video.dataset.gtCoreInit) return;
+
         video.dataset.gtCoreInit = 'true';
 
         // 【按需加载】捕获到播放器组件后，才激活去广告模块
@@ -2377,7 +2405,11 @@
             }
         }
         
-        setTimeout(() => initAmbient(video), 100);
+        // 确认是真实视频后才按需锁定 viewport（预览视频不锁，避免列表页被禁缩放）
+        if (video.dataset.gtIsPreview !== 'true') ensureViewportLock();
+
+        // 氛围灯按需创建：本站未开启时不插入 Canvas/不绑监听；之后在设置里开启由 gt_ambient_update 消息补建
+        if (getSiteAmbient()) setTimeout(() => initAmbient(video), 100);
 
         if (video.dataset.gtIsPreview !== 'true') {
             let savedVol = GM_getValue('gt_volume', null);
@@ -2548,19 +2580,9 @@
         initVideoCore(nativeVideoEl);
     } else {
         const scanAndInitCore = () => {
-            const vids = document.getElementsByTagName('video');
-            if (vids.length > 0) {
-                let needsInit = false;
-                for (let i = 0; i < vids.length; i++) {
-                    if (!vids[i].dataset.gtCoreInit) {
-                        needsInit = true;
-                        break; 
-                    }
-                }
-                if (needsInit) {
-                    Array.from(vids).forEach(initVideoCore);
-                }
-            }
+            if (document.hidden) return; // 页面不可见时不轮询扫描，回到前台后下一轮自然补上
+            // 只处理未初始化的视频，已初始化的不再重复走 initVideoCore
+            Array.from(document.getElementsByTagName('video')).filter(v => !v.dataset.gtCoreInit).forEach(initVideoCore);
         };
         
         setInterval(scanAndInitCore, 1500);
@@ -2585,8 +2607,9 @@
         video.dataset.gtIsPreview = 'false';
 
         let root = getValidPlayerRoot(video);
-        if (!root || root === document.body || root === document.documentElement) return false; 
-        
+        if (!root || root === document.body || root === document.documentElement) return false;
+
+        ensureViewportLock(); // 已确认是真实播放器（非预览），按需锁定 viewport，幂等只执行一次
         video.style.setProperty('touch-action', 'var(--gt-touch-action, none)', 'important');
         video.style.setProperty('overscroll-behavior', 'none', 'important');
         video.style.setProperty('transition', 'none', 'important');
@@ -3123,6 +3146,7 @@
 
     // 残留清理：没有真实全屏、也不是我们登记的模拟全屏时，摘掉 gt-fullscreen-active
     setInterval(() => {
+        if (document.hidden) return; // 页面不可见时不空转
         if (document.fullscreenElement || document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) return;
         document.querySelectorAll('.gt-fullscreen-active').forEach(el => { if (el !== activeSimFs && el !== (pseudoFs && pseudoFs.container)) el.classList.remove('gt-fullscreen-active'); });
     }, 1000);
@@ -3134,6 +3158,9 @@
         document.addEventListener(evt, (e) => {
             const isEx = isExcludedZone(e);
             if (isEx) { enforceStateUntil = 0; enforceTarget = null; }
+            // 同一事件只 identify 一次并复用（identify 含 elementsFromPoint/矩形兜底，重复算很贵；其 gtRoot 赋值副作用幂等）
+            let _hitVideo, _hitComputed = false;
+            const getHitVideo = () => { if (!_hitComputed) { _hitComputed = true; const h = nativeVideoEl ? null : identify(e); _hitVideo = nativeVideoEl || (h && h.video); } return _hitVideo; };
 
             if (evt === 'pointermove' && isTouch && action) {
                 if (action !== 'scroll') {
@@ -3144,7 +3171,7 @@
                 return;
             }
 
-            if (evt === 'dblclick' && !isEx && (nativeVideoEl || identify(e))) {
+            if (evt === 'dblclick' && !isEx && getHitVideo()) {
                 e.preventDefault(); e.stopPropagation(); e.stopImmediatePropagation();
                 return;
             }
@@ -3155,12 +3182,12 @@
                 const isSecondTap = (nowP - lastPtrDownAt < 350) && (Math.abs(px - lastPtrDownX) < 80) && (Math.abs(py - lastPtrDownY) < 80);
                 lastPtrDownAt = nowP; lastPtrDownX = px; lastPtrDownY = py;
                 if (isSecondTap) {
-                    const hv = nativeVideoEl || (identify(e) && identify(e).video);
+                    const hv = getHitVideo();
                     if (hv && !isControlsZone(e)) { e.stopPropagation(); e.stopImmediatePropagation(); return; }
                 }
             }
             if ((evt === 'pointerdown' || evt === 'pointerup' || evt === 'pointercancel') && !isEx) {
-                const hitFs = nativeVideoEl || (identify(e) && identify(e).video);
+                const hitFs = getHitVideo();
                 if (hitFs && isVideoFullscreen(hitFs) && !isControlsZone(e)) {
                     // 全屏下视频表面的 pointer 事件全部拦掉（不 preventDefault），避免站点/原生控件重复切换暂停
                     e.stopPropagation(); e.stopImmediatePropagation();
