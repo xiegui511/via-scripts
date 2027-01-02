@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj47
+// @version      72.12-hj48
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -260,8 +260,6 @@
         GM_setValue('gt_video_history', history);
     };
 
-    let sniffedUrl = ''; const mediaReg = /\.(m3u8|mpd|mp4|webm|flv)(\?|$)/i;
-    // 不再 hook window.fetch / XMLHttpRequest.prototype.open：糖心解锁脚本自己接管网络层，避免冲突
 
     const broadcastMsg = (msg) => { try { window.top.postMessage(msg, '*'); } catch(e){} try { document.querySelectorAll('iframe').forEach(f => { try { f.contentWindow.postMessage(msg, '*'); } catch(e){} }); } catch(e){} };
 
@@ -512,38 +510,6 @@
         try { for (const s of saved) { if (s.style === null) s.el.removeAttribute('style'); else s.el.setAttribute('style', s.style); } } catch (e) {}
     }
 
-    const hijackFullscreenAPI = () => {
-        const fsMethods = ['requestFullscreen', 'webkitRequestFullscreen', 'mozRequestFullScreen', 'msRequestFullscreen'];
-        fsMethods.forEach(method => {
-            if (Element.prototype[method]) {
-                const originalMethod = Element.prototype[method];
-                Element.prototype[method] = function(...args) {
-                    let target = this, v = target.tagName === 'VIDEO' ? target : findDeepVid(target); if (!v) v = findDeepVid(document);
-                    // 把整页/外层大容器全屏改成只全屏播放器根节点，避免页面内容混进全屏、视频被固定到页面后面变黑
-                    let playerRoot = null;
-                    if (v) { try { playerRoot = v.gtRoot || getValidPlayerRoot(v); } catch (e) {} }
-                    if (playerRoot && playerRoot !== document.body && playerRoot !== document.documentElement) {
-                        if (target.tagName === 'VIDEO') {
-                            if (target.parentNode && target.parentNode.classList && target.parentNode.classList.contains('gt-video-wrapper')) { target = target.parentNode; }
-                            else if (target !== playerRoot) { target = playerRoot; }
-                        } else if (target === document.body || target === document.documentElement || (target.contains && target.contains(playerRoot))) {
-                            target = playerRoot;
-                        }
-                    }
-                    if (v && target.classList && target.tagName !== 'VIDEO' && (target === v.gtRoot || target.contains(v) || target.classList.contains('gt-video-wrapper'))) { target.classList.add('gt-fullscreen-active'); }
-                    if (v && v.gtRoot && target.tagName !== 'VIDEO' && v.gtUI) { if (v.gtUI.parentNode !== target) { target.appendChild(v.gtUI); v.gtRoot = target; } }
-                    const promise = originalMethod.apply(target, args);
-                    // 原生全屏失败（Via/WebView 拒绝等）→ 顶层遮罩兜底，保证竖屏也能全屏
-                    if (promise && typeof promise.catch === 'function') {
-                        promise.catch(() => { try { if (!document.fullscreenElement && !document.webkitFullscreenElement && !pseudoFs) enterPseudoFullscreen(target, v); } catch (e) {} });
-                    }
-                    return promise;
-                };
-            }
-        });
-    };
-    // 不劫持 requestFullscreen：站点自己的全屏按钮/播放器（尤其糖心 Flutter 平台视图）必须原样走浏览器原生全屏
-    // hijackFullscreenAPI();
 
     // 引擎：悬浮窗动态排版与节点跨界回收
     const updateFloatBarPos = (video) => {
@@ -910,7 +876,6 @@
         if (window.top !== window && !fsEl) return;
         if (window.top === window && fsEl && fsEl.tagName === 'IFRAME') return;
 
-        if (sniffedUrl) { GM_setClipboard(sniffedUrl); showMsg(i18n.copySniffed); return; }
         let v = targetV || findDeepVid(document);
         if (!v) { showMsg(i18n.noVideo); return; }
         let src = v.src; if (!src || src.startsWith('blob:')) { const s = v.querySelector('source'); if (s && s.src) src = s.src; }
@@ -3119,11 +3084,7 @@
                 const actGes = getActiveGestures();
 
                 clearTimeout(singleTapTimer);
-                if (actGes.tapPause && isVideoFullscreen(vRef)) {
-                    // 全屏：脚本不切暂停，但 touchend preventDefault 阻止浏览器合成 click，
-                    // 否则站点 touch/pointer 切一次 + click 再切一次 → 闪。不 stopPropagation，站点自己的 touch/pointer 照常。
-                    if (e.cancelable) e.preventDefault();
-                } else if (actGes.tapPause) {
+                if (actGes.tapPause) {
                     // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，260ms 后状态没变才由脚本切
                     if (e.cancelable) e.preventDefault();
                     try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
@@ -3192,6 +3153,14 @@
                 if (isSecondTap) {
                     const hv = nativeVideoEl || (identify(e) && identify(e).video);
                     if (hv && !isControlsZone(e)) { e.stopPropagation(); e.stopImmediatePropagation(); return; }
+                }
+            }
+            if ((evt === 'pointerdown' || evt === 'pointerup' || evt === 'pointercancel') && !isEx) {
+                const hitFs = nativeVideoEl || (identify(e) && identify(e).video);
+                if (hitFs && isVideoFullscreen(hitFs) && !isControlsZone(e)) {
+                    // 全屏下视频表面的 pointer 事件全部拦掉（不 preventDefault），避免站点/原生控件重复切换暂停
+                    e.stopPropagation(); e.stopImmediatePropagation();
+                    return;
                 }
             }
             if ((evt === 'pointerup' || evt === 'pointercancel') && !isEx && Date.now() < blockGestureUntil) {
