@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj46
+// @version      72.12-hj47
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -395,14 +395,8 @@
                 const vw = window.innerWidth, vh = window.innerHeight;
                 const cover = (r) => r && r.width >= vw * 0.98 && r.height >= vh * 0.88;
                 if (cover(v.getBoundingClientRect())) return true;
-                // 站点 CSS 全屏：播放器根节点或 fixed 祖先铺满视口
+                // 站点 CSS 全屏：播放器根节点铺满视口（不再看 fixed 祖先——Flutter 的 flt-glass-pane 平时就是 fixed 全屏，会误判）
                 if (v.gtRoot && cover(v.gtRoot.getBoundingClientRect())) return true;
-                let p = v.parentElement || (v.parentNode && v.parentNode.host) || null, d = 0;
-                while (p && d < 12) {
-                    const cs = window.getComputedStyle(p);
-                    if (cs.position === 'fixed' && cover(p.getBoundingClientRect())) return true;
-                    p = p.parentElement || (p.parentNode && p.parentNode.host) || null; d++;
-                }
             }
         } catch (e) {}
         return false;
