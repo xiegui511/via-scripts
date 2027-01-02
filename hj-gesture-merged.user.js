@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj48
+// @version      72.12-hj49
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -1413,6 +1413,7 @@
         #${uid} .gt-btn-base span { white-space: nowrap !important; display: inline-block; padding: 0 2px; min-width: max-content; font-size: ${11 * S}px; font-weight: 800; font-family: system-ui; letter-spacing: 0.5px; transform-origin: center center; }
         
         #${uid}.gt-ui-visible .gt-btn-base { opacity: 0.65 !important; pointer-events: auto !important; }
+        #${uid}.gt-ui-arming .gt-btn-base { pointer-events: none !important; }
         #${uid}.gt-ui-visible .gt-btn-base.hidden-by-state { display: none !important; pointer-events: none !important; }
         
         #${uid}:not(.gt-ui-visible) .gt-info-mode { opacity: 0.3 !important; pointer-events: auto !important; }
@@ -1959,6 +1960,9 @@
         const uiLayer = video.gtUI;
 
         uiLayer.classList.add('gt-ui-visible');
+        uiLayer.classList.add('gt-ui-arming');
+        if (uiLayer._gtArmTimer) clearTimeout(uiLayer._gtArmTimer);
+        uiLayer._gtArmTimer = setTimeout(() => { uiLayer.classList.remove('gt-ui-arming'); }, 420);
         if (video.gtFloatBar) {
             video.gtFloatBar.classList.add('gt-ui-visible');
             updateFloatBarPos(video);
@@ -2005,7 +2009,7 @@
         let lastExec = 0;
         const wrap = (e) => {
             e.stopPropagation(); e.stopImmediatePropagation(); if (e.type === 'touchend' && e.cancelable) e.preventDefault();
-            const now = Date.now(); if (now - lastExec < 300) return; lastExec = now; handler(e); 
+            const now = Date.now(); if (now - lastExec < 300) return; if (now < blockGestureUntil) return; lastExec = now; handler(e); 
             const icon = btn.querySelector('svg') || btn.querySelector('span');
             if (icon) { icon.classList.remove('gt-pop-anim'); void icon.offsetWidth; icon.classList.add('gt-pop-anim'); }
         };
