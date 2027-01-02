@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj39
+// @version      72.12-hj40
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -391,6 +391,16 @@
 
     const findUp = (el, selector) => { while (el && el !== document.body && el !== document.documentElement) { if (el.matches && el.matches(selector)) return el; el = el.parentNode || el.host; } return null; };
     const isExcludedZone = (e) => { const path = (typeof e.composedPath === 'function') ? e.composedPath() : []; if (path.length > 0) { for (let el of path) { if (el.matches && el.matches(IGNORE_TOUCH_SELECTORS)) return true; } return false; } return !!findUp(e.target, IGNORE_TOUCH_SELECTORS); };
+    // 全屏判断兜底：Android 原生视频全屏（video.webkitDisplayingFullscreen）时 document.fullscreenElement 可能是 null
+    const isVideoFullscreen = (v) => {
+        try {
+            if (getFS()) return true;
+            if (document.webkitFullscreenElement || document.mozFullScreenElement || document.msFullscreenElement) return true;
+            for (const el of document.querySelectorAll('video')) { if (el.webkitDisplayingFullscreen) return true; }
+            if (v) { const r = v.getBoundingClientRect(); if (r.width >= window.innerWidth * 0.98 && r.height >= window.innerHeight * 0.98) return true; }
+        } catch (e) {}
+        return false;
+    };
     // 站点播放器控件区（进度条/控制栏）：只认控件元素或播放器底部一条，不再匹配宽泛的 control 祖先类
     const isControlsZone = (e) => {
         try {
@@ -3109,7 +3119,7 @@
                 const actGes = getActiveGestures();
 
                 clearTimeout(singleTapTimer);
-                if (actGes.tapPause && !(vRef.hasAttribute('controls') && getFS())) {
+                if (actGes.tapPause && !(vRef.hasAttribute('controls') && isVideoFullscreen(vRef))) {
                     // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，260ms 后状态没变才由脚本切
                     if (e.cancelable) e.preventDefault();
                     try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
