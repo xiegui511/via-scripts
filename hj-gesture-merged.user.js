@@ -6,7 +6,7 @@
 // @name:ja      HTML5ビデオジェスチャー
 // @name:ko      HTML5 비디오 제스처
 // @namespace    http://tampermonkey.net/
-// @version      72.12-hj40
+// @version      72.12-hj41
 // @description  集多家之长的手机浏览器触摸手势插件。
 // @description:zh-CN 集多家之长的手机浏览器触摸手势插件。
 // @description:zh-TW 集多家之長的手機瀏覽器觸摸手勢插件。
@@ -3119,7 +3119,7 @@
                 const actGes = getActiveGestures();
 
                 clearTimeout(singleTapTimer);
-                if (actGes.tapPause && !(vRef.hasAttribute('controls') && isVideoFullscreen(vRef))) {
+                if (actGes.tapPause && !isVideoFullscreen(vRef)) {
                     // 不立刻锁状态/切换：先让站点播放器（Flutter 按钮/Plyr 等）处理，260ms 后状态没变才由脚本切
                     if (e.cancelable) e.preventDefault();
                     try { e.stopPropagation(); e.stopImmediatePropagation(); } catch (err) {}
